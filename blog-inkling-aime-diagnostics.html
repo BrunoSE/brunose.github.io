@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B | Bruno Stefoni</title>
+    <meta name="description" content="Sequel to the free Inkling-2-Mini TIR RL post: zero-shot AIME 2024 + 2025 goes from 59.2% to 80.8% at $0.00, a diagnostics-driven rerun reaches 50.0% on OOD Polaris 1/8, and Qwen3-4B is tested under the same 4,096-token budget.">
+    <meta name="author" content="Bruno Stefoni">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://brunose.github.io/blog-inkling-aime-diagnostics.html">
+    <meta property="og:title" content="Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B">
+    <meta property="og:description" content="Zero-shot AIME 2024 + 2025 from 59.2% to 80.8% on free Inkling-2-Mini, a TIR RL rerun that acts on tinker-inspect's diagnostics (50.0% on OOD Polaris 1/8), and Qwen3-4B under the same 4,096-token budget.">
+    <meta property="og:image" content="https://brunose.github.io/assets/preview.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/assets/retro.css">
+    <link rel="icon" type="image/png" href="/assets/favicon.png">
+    <link rel="alternate" type="application/rss+xml" title="Bruno Stefoni's Blog" href="/feed.xml">
+</head>
+<body>
+    <div class="page">
+        <header class="masthead small">
+            <a href="/" class="wordart">Bruno's Homepage</a>
+        </header>
+
+        <nav class="navbar" aria-label="Main">
+            <a href="/" class="btn98">Home</a>
+            <a href="/blog.html" class="btn98 active">Blog</a>
+            <a href="/chatbot.html" class="btn98">AI Chatbot</a>
+        </nav>
+
+        <main>
+            <section class="win">
+                <div class="win-bar">
+                    <span class="win-title">inkling-aime-diagnostics.txt - Notepad</span>
+                    <span class="win-btns" aria-hidden="true"><i>_</i><i>&#9633;</i><i>&times;</i></span>
+                </div>
+                <div class="win-body">
+                    <div class="post-hero">
+                        <div class="post-meta">
+                            <span class="post-date">November 29, 2026</span>
+                            <span class="post-tag">Reinforcement Learning</span>
+                            <span class="post-tag">Tool Use</span>
+                            <span class="post-tag">Evaluation</span>
+                            <span class="post-tag">Diagnostics</span>
+                        </div>
+                        <h1 class="post-title">Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B</h1>
+                        <p class="post-subtitle">Part 2 of the free Inkling-2-Mini series: zero-shot AIME 2024 + 2025, a second TIR RL run that acts on what tinker-inspect flagged, and Qwen3-4B under the same 4,096-token budget.</p>
+                    </div>
+
+                    <hr class="rule">
+
+                    <article class="prose">
+                        <p><em>Sequel to <a href="/blog-inkling-tir-rl.html">From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini</a>.</em></p>
+
+                        <h2>Picking up where Part 1 left off</h2>
+
+                        <p>In the previous post, 16 steps of free-tier multi-turn Python Tool-Integrated Reasoning (TIR) RL on <code>thinkingmachines/Inkling-2-Mini:peft:65536:free</code> ($0.00) lifted zero-shot OOD Polaris <code>1/8</code> Olympiad math from <strong>25.0% &rarr; 46.9%</strong> (+21.9 pp).</p>
+
+                        <p>That post ended with three open questions that Polaris alone could not answer:</p>
+
+                        <ol>
+                            <li><strong>Does it transfer outside Polaris?</strong> Polaris <code>1/8</code> is harder than the <code>2/8..5/8</code> training split, but it is still Polaris. What happens zero-shot on <strong>AIME 2024 + AIME 2025</strong>?</li>
+                            <li><strong>What happens when we act on the diagnostics <code>tinker-inspect</code> surfaced?</strong> Our TIR RL v1 run had a <code>3072</code> vs. <code>4096</code> token-budget mismatch against CoT, <strong>10.2%</strong> episode truncation (0.00 reward truncated vs. 0.70 untruncated), and <strong>50%</strong> sampling idle wait (2.01&times; median straggler). If we raise <code>max_tokens</code> to <code>4096</code> and enable <code>StreamMinibatchConfig</code>, do those bottlenecks disappear?</li>
+                            <li><strong>How does Inkling-2-Mini compare to open-weight 4B models under the exact same budget?</strong> Published AIME scores for small reasoning models usually allow 32k&ndash;64k output tokens. What happens when you hold a realistic <strong>4,096-token</strong> budget fixed and run full-precision BF16 open models through the exact same harness?</li>
+                        </ol>
+
+                        <p>Over the last three days we answered all three &mdash; spending <strong>$0.00</strong> on Tinker and <strong>3.36 CU</strong> billed (~1.7% of a 200 CU Google Colab subscription, leaving 196.64 CU) across two new Colab runners (<code>l4-vllm-eval</code> and <code>tinker-cpu-driver</code>), shipping <strong><code>tinker-inspect v0.4.0</code></strong>, and opening a third upstream <code>tinker-cookbook</code> PR. Not everything moved the way we expected &mdash; and the surprises turned out to be the most interesting part.</p>
+
+                        <p><em>(Architecture context: Thinking Machines recently released <a href="https://huggingface.co/thinkingmachines/Inkling-2-Mini" target="_blank" rel="noopener noreferrer"><code>thinkingmachines/Inkling-2-Mini</code></a> as open weights on Hugging Face &mdash; a <strong>26.4B total / ~3.4B&ndash;5.4B effective active Looped Sparse MoE</strong> (<code>8/128</code> experts, middle 12 of 24 physical layers looped 3&times; for 48 logical layer passes, ~20 GB NVFP4/MXFP8). Comparing it against <code>Qwen/Qwen3-4B</code> and <code>Qwen/Qwen3.5-4B</code> puts both in the same ~4B&ndash;5.4B active-compute class, while Inkling-2-Mini carries 6.5&times; more total MoE parameters and native effort conditioning.)</em></p>
+
+                        <h2>1. Zero-shot AIME 2024 + 2025: 59.2% &rarr; 80.8% for $0.00</h2>
+
+                        <p>We evaluated all checkpoints zero-shot on <strong>60 competition problems</strong> (<code>HuggingFaceH4/aime_2024</code> 30 + <code>math-ai/aime25</code> 30, 2 attempts/problem = 120 rollouts per arm) under a uniform <strong><code>max_tokens=4096</code></strong>, <strong><code>effort=0.2</code></strong> budget.</p>
+
+                        <p>Before running a single rollout we verified:</p>
+
+                        <ul>
+                            <li><strong>0 / 60</strong> problem overlap (exact or normalized alphanumeric) with our Polaris training set.</li>
+                            <li><strong>0 / 60</strong> <code>"Answer:"</code> string leaks in prompts.</li>
+                            <li><strong>600 / 600</strong> independent regrade match (<code>\boxed{...}</code> integer/rational extraction vs. gold answer) performed read-only by a separate review agent across the 5 initial Inkling-2-Mini arms (Base CoT, Base TIR, Step-32 CoT RL, Step-16 TIR RL v1, and Step-32 TIR RL v1); the 3 subsequent arms (Step-16 TIR RL v2 and both <code>Qwen3-4B</code> runs) used the same verified grader.</li>
+                        </ul>
+
+                        <table>
+                            <thead>
+                                <tr><th>Arm (all <code>max_tokens=4096</code>, complete 60 &times; 2 = 120 rollouts)</th><th>Overall</th><th>AIME 24</th><th>AIME 25</th><th>Completed</th><th>Succ | Completed</th><th>Avg Out Tok</th><th>Cutoffs (tok / turn)</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr><td><code>Qwen/Qwen3-4B</code> BF16 (<code>enable_thinking=True</code>)</td><td>2.5%</td><td>0.0%</td><td>5.0%</td><td>2.5%</td><td>100.0% (3/3)</td><td>4,087</td><td>117 / 0</td></tr>
+                                <tr><td><code>Qwen/Qwen3-4B</code> BF16 (<code>enable_thinking=False</code>)</td><td>20.8%</td><td>20.0%</td><td>21.7%</td><td>75.8%</td><td>27.5% (25/91)</td><td>2,512</td><td>29 / 0</td></tr>
+                                <tr><td>Inkling Base CoT (<code>effort=0.2</code>)</td><td>59.2%</td><td>65.0%</td><td>53.3%</td><td>61.7%</td><td>95.9%</td><td>2,840</td><td>46 / 0</td></tr>
+                                <tr><td>Inkling Base TIR (+ <code>run_python</code>, <code>effort=0.2</code>)</td><td>69.2%</td><td>71.7%</td><td>66.7%</td><td>70.0%</td><td><strong>98.8%</strong> (83/84)</td><td>2,548</td><td>12 / 24</td></tr>
+                                <tr><td>Inkling Step-32 CoT RL</td><td>71.7%</td><td>83.3%</td><td>60.0%</td><td>75.0%</td><td>95.6%</td><td>2,404</td><td>30 / 0</td></tr>
+                                <tr><td><strong>Inkling Step-16 TIR RL v1 (trained @ <code>3072</code>)</strong></td><td><strong>80.8%</strong></td><td>85.0%</td><td><strong>76.7%</strong></td><td><strong>88.3%</strong></td><td>91.5%</td><td><strong>1,639</strong></td><td><strong>3 / 11</strong></td></tr>
+                                <tr><td><strong>Inkling Step-16 TIR RL v2 (trained @ <code>4096</code>)</strong></td><td>76.7%</td><td><strong>86.7%</strong></td><td>66.7%</td><td>80.0%</td><td>95.8%</td><td>2,019</td><td>6 / 18</td></tr>
+                                <tr><td>Inkling Step-32 TIR RL v1 (trained @ <code>3072</code>)</td><td>74.2%</td><td>75.0%</td><td>73.3%</td><td>85.0%</td><td>87.3%</td><td>1,547</td><td>4 / 14</td></tr>
+                            </tbody>
+                        </table>
+
+                        <p>The paired bootstrap intervals (10,000 resamples over tasks) are unambiguous:</p>
+
+                        <ul>
+                            <li><strong>Step-16 TIR RL v1 vs. Base CoT:</strong> <strong>+21.7 pp</strong> (<code>[+10.8, +33.3]</code>, 21W / 4R / 35T), cutting tokens <strong>&minus;42%</strong> (2,840 &rarr; 1,639) and running 1.75&times; faster. Clustering by the 6 exam difficulty bands (<code>2024/2025 &times; p01_05 / p06_10 / p11_15</code>) gives <code>[+17.5, +25.8]</code>.</li>
+                            <li><strong>Step-16 TIR RL v1 vs. Base TIR:</strong> <strong>+11.7 pp</strong> (<code>[+3.3, +20.8]</code>, 13W / 4R / 43T).</li>
+                            <li><strong>Step-32 TIR RL v1 (74.2%)</strong> shows mild over-compression relative to Step 16 (80.8%): average tokens keep falling (1,639 &rarr; 1,547), but conditional accuracy on finished episodes dips (91.5% &rarr; 87.3%).</li>
+                        </ul>
+
+                        <h3>Why <code>Ended How</code> explains the gain</h3>
+
+                        <p>Standard accuracy tables hide <em>how</em> RL improved the model. <code>tinker-inspect</code>'s <strong>Ended How</strong> decomposition splits every episode into <code>completed</code> vs. <code>token_limit</code> vs. <code>turn_limit</code> and reports <code>success | completed</code>:</p>
+
+                        <ul>
+                            <li><strong>Base TIR</strong> is already <strong>98.8% accurate (83/84)</strong> whenever it finishes an AIME problem &mdash; the bottleneck is that <strong>30.0%</strong> of rollouts (12 token cutoffs + 24 turn cutoffs) run out of runway and score 0.0.</li>
+                            <li><strong>16 steps of TIR RL</strong> cuts those blowups from <strong>30.0% &rarr; 11.7%</strong> (<code>completed</code>: 70.0% &rarr; 88.3%), slashing tokens by 910 per episode while keeping conditional accuracy above 91%.</li>
+                        </ul>
+
+                        <p>Interactive 8-arm progression report: <a href="https://brunose.github.io/tinker-inspect/series_aime2425_ladder.html" target="_blank" rel="noopener noreferrer">series_aime2425_ladder.html</a></p>
+
+                        <h2>2. Anchoring against open-weight BF16 models on Colab L4 (3.36 CU billed across all Colab runs)</h2>
+
+                        <p>To avoid evaluating Inkling-2-Mini in a vacuum (and to replace slow laptop Q4 quantization with full-precision BF16), we built a self-contained Colab L4 + vLLM runner (<code>l4-vllm-eval</code>, 2.33 CU/hr) that serves Hugging Face models in BF16/FP8, emits <code>tinker-inspect</code>-compatible JSONL, enforces hard CU caps, and verifies server-side VM teardown.</p>
+
+                        <h3><code>Qwen/Qwen3-4B</code> (BF16) on AIME 24+25 at <code>max_tokens=4096</code></h3>
+
+                        <p>Running <code>Qwen/Qwen3-4B</code> in BF16 (vLLM <code>0.34.0</code>) under the exact same 4,096-token budget exposed the sharpest <code>Ended How</code> contrast of the entire sprint:</p>
+
+                        <ul>
+                            <li><strong>With <code>enable_thinking=True</code></strong> (<code>temp=0.6, top_p=0.95</code>, <code>--reasoning-parser qwen3</code>, ~1.46 CU wall-time est, 0 errors): <strong>2.5%</strong> overall (0.0% AIME 2024, 5.0% AIME 2025). Not because it failed at math &mdash; all <strong>3 / 3 (100%)</strong> episodes that finished were correct &mdash; but because <strong>117 / 120 (97.5%)</strong> hit <code>stop_reason="length"</code> (110/120 still trapped inside <code>&lt;think&gt;</code> with zero visible answer, averaging 4,087 tokens).</li>
+                            <li><strong>With <code>enable_thinking=False</code></strong> (<code>temp=0.7, top_p=0.8</code>, ~1.21 CU wall-time est across initial + resume, complete 120/120, 0 errors): completion jumped from 2.5% &rarr; 75.8% (2,512 avg tokens), lifting accuracy over 8&times; to <strong>20.8%</strong> (<code>[12.5%, 30.0%]</code>: 20.0% AIME 2024, 21.7% AIME 2025, 0% on the hardest <code>2025_p11_15</code> band) &mdash; but without thinking, conditional accuracy on finished answers dropped from 100% to <strong>27.5% (25/91)</strong>.</li>
+                        </ul>
+
+                        <p>Under a strict 4,096-token latency budget, <code>Qwen3-4B</code> faces a cliff: unbounded thinking blows the token cap (2.5%), while turning thinking off craters per-answer accuracy (20.8%). <code>Inkling-2-Mini</code> (<code>effort=0.2</code>) + 16 steps of TIR RL lands in the upper-right corner of the Pareto frontier: <strong>88.3% completion</strong> <em>and</em> <strong>91.5% conditional accuracy</strong> in <strong>1,639 tokens</strong>.</p>
+
+                        <h3><code>Qwen/Qwen3.5-4B</code> (BF16) on <code>git-fs</code> transfer (~0.90 CU wall-time est)</h3>
+
+                        <p>We also ran <code>Qwen/Qwen3.5-4B</code> in full BF16 (<code>--tool-call-parser qwen3_coder</code>, strict pre-flight tool probe, 735 / 735 rollouts, 0 errors) across all 5 splits of our git/filesystem transfer suite (<code>git-orchestration-v1</code> + <code>filesystem-orchestration</code>, outcome-only with 10,000-resample bootstrap CIs):</p>
+
+                        <table>
+                            <thead>
+                                <tr><th>Split</th><th>Resample Unit</th><th><code>Qwen3.5-4B</code> BF16 Outcome (95% CI)</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr><td><code>heldout</code> (literal / facts)</td><td>53 tasks</td><td>74.8% [64.2, 84.9] / 95.0% [90.6, 98.7]</td></tr>
+                                <tr><td><code>l5_existing</code></td><td>16 patterns</td><td>84.9% [74.5, 93.8]</td></tr>
+                                <tr><td><code>l5_new_tools</code></td><td>8 patterns</td><td><strong>90.6%</strong> [83.3, 97.9]</td></tr>
+                                <tr><td><code>fs_basic</code></td><td>12 patterns</td><td>98.6% [96.5, 100.0]</td></tr>
+                                <tr><td><code>fs_hard</code></td><td>12 patterns</td><td>84.0% [74.3, 92.4]</td></tr>
+                            </tbody>
+                        </table>
+
+                        <p>Full BF16 confirmed our <code>l5_new_tools</code> = 90.6% anchor (still trailing effort-tuned <code>Inkling-2-Mini</code> at 94.8%&ndash;95.8%), while giving us a fast, repeatable &lt;1 CU BF16 harness for future LoRA checkpoints.</p>
+
+                        <h2>3. Closing the diagnostic loop: TIR RL v2 (<code>4096</code> tokens + <code>stream_minibatch</code>)</h2>
+
+                        <p>In Part 1, <code>tinker-inspect</code> flagged two clear leaks in <code>inkling2_polaris_tir_rl</code>:</p>
+
+                        <ol>
+                            <li><strong>10.2% episode token truncation</strong> (104/1024) at <code>max_tokens=3072</code> (earning 0.00 reward vs. 0.70 untruncated) and a <code>3072</code> vs. <code>4096</code> config mismatch against CoT.</li>
+                            <li><strong>50% sampling idle wait</strong> (2.01&times; median straggler, <code>policy_sample=14.18s/turn</code> vs. <code>env_step=0.13s/turn</code>).</li>
+                        </ol>
+
+                        <p>We built a second lightweight Colab driver (<code>tinker-cpu-driver</code>, CPU High-RAM at 0.26 CU/hr, 8 vCPUs for parallel <code>run_python</code> sandboxes, 3-layer fail-closed <code>:free</code> guardrail, remote secret masking) and ran <strong>TIR RL v2</strong> (16 steps, <code>max_tokens=4096</code>, <code>--stream-minibatch --num-minibatches 2</code>) plus 3 paired evals (AIME 24+25, Polaris <code>1/8</code> Final @ <code>4096</code>, and Polaris <code>1/8</code> Base TIR @ <code>4096</code>) unattended for <strong>0.26 CU</strong> total and <strong>$0.00</strong> Tinker spend.</p>
+
+                        <h3>What worked: 50.0% on strict <code>4096</code>-to-<code>4096</code> OOD Polaris <code>1/8</code> (2.0&times; Base CoT)</h3>
+
+                        <table>
+                            <thead>
+                                <tr><th>Method (OOD Polaris <code>1/8</code>, 48 &times; 2, <code>max_tokens=4096</code> except v1)</th><th>Success</th><th>&Delta; vs. Base CoT (95% CI)</th><th>Completed</th><th>Succ | Completed</th><th>Avg Out Tok</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr><td>Base CoT (<code>4096</code>)</td><td>25.0%</td><td>base</td><td>56.2%</td><td>44.4%</td><td>2,855</td></tr>
+                                <tr><td>Base TIR (<code>4096</code>)</td><td>30.2%</td><td>+5.2 pp [&minus;4.2, +13.5]</td><td>56.2%</td><td>53.7%</td><td>3,103</td></tr>
+                                <tr><td>Step-16 CoT RL (<code>4096</code>)</td><td>34.4%</td><td>+9.4 pp [+0.0, +19.8]</td><td>62.5%</td><td>55.0%</td><td>2,769</td></tr>
+                                <tr><td>Step-32 CoT RL (<code>4096</code>)</td><td>37.5%</td><td>+12.5 pp [+2.1, +22.9]</td><td>63.5%</td><td>59.0%</td><td>2,574</td></tr>
+                                <tr><td>Step-16 TIR RL v1 (<code>3072</code>)</td><td>46.9%</td><td>+21.9 pp [+11.5, +33.3]</td><td>80.2%</td><td>58.4%</td><td>1,781</td></tr>
+                                <tr><td><strong>Step-16 TIR RL v2 (<code>4096</code>)</strong></td><td><strong>50.0%</strong></td><td><strong>+25.0 pp [+14.6, +36.5]</strong></td><td><strong>82.3%</strong></td><td><strong>60.8%</strong></td><td>2,568</td></tr>
+                            </tbody>
+                        </table>
+
+                        <p><em>Note: Intervals here use <code>tinker-inspect v0.4.0</code>'s unified 10,000-resample bootstrap (<code>seed=42</code>), which shifts the upper bound of three Part 1 <code>series</code> rows by &plusmn;1.0 pp relative to v0.2's 2,000-resample default.</em></p>
+
+                        <p>Against strict <code>4096</code>-token Base TIR (30.2%), TIR RL v2 gained <strong>+19.8 pp</strong> (<code>[+8.3, +32.3]</code>, 16W / 3R / 29T), cutting <code>token_limit</code> (26% &rarr; 11%), <code>turn_limit</code> (18% &rarr; 6%), and output tokens (&minus;17%, 3,103 &rarr; 2,568), with zero config mismatch and exact <strong>KL0 = 0.000000</strong>.</p>
+
+                        <p>Interactive demos: <a href="https://brunose.github.io/tinker-inspect/series_polaris18_ladder.html" target="_blank" rel="noopener noreferrer">series_polaris18_ladder.html</a> &middot; <a href="https://brunose.github.io/tinker-inspect/compare_tir_v1_vs_v2.html" target="_blank" rel="noopener noreferrer">compare_tir_v1_vs_v2.html</a></p>
+
+                        <h3>Three honest surprises from the v1 vs. v2 comparison</h3>
+
+                        <p>Running <code>tinker-inspect compare</code> on v1 vs. v2 surfaced three things that contradicted our initial guesses:</p>
+
+                        <ol>
+                            <li><strong>A genuine <code>3072</code> vs. <code>4096</code> brevity-vs.-headroom tradeoff.</strong> Raising training <code>max_tokens</code> to <code>4096</code> let response length drift <strong>+43%</strong> over training (976 &rarr; 1,398 action tokens/turn vs. &minus;8.9% in v1). On AIME &mdash; where <code>success | completed</code> is already 92&ndash;96% &mdash; v1's tighter <code>3072</code> cap acted as helpful brevity pressure (88.3% completed &rarr; <strong>80.8%</strong> vs. v2's 80.0% completed &rarr; <strong>76.7%</strong>, delta &minus;4.2 pp <code>[&minus;12.5, +3.3]</code>). On harder OOD Polaris <code>1/8</code>, v2's extra headroom raised both completion and conditional accuracy to a new high (<strong>50.0%</strong> vs. 46.9%, delta +3.1 pp <code>[&minus;4.2, +10.4]</code>).</li>
+                            <li><strong><code>StreamMinibatchConfig</code> did not break the 50% straggler barrier.</strong> Sampling idle wait went from <strong>50% &rarr; 53%</strong> (median straggler 2.01&times; &rarr; 2.11&times;, wall time 30.2m &rarr; 36.9m). Streaming minibatches overlap <code>forward_backward()</code> with rollouts <em>inside</em> a step, but still wait at the synchronous barrier between steps; actually cutting cross-step straggler wait requires <code>AsyncConfig(sampling_steps_ahead=1)</code>.</li>
+                            <li><strong>An upstream <code>tinker-cookbook</code> logging discrepancy.</strong> In <code>do_sync_training_with_stream_minibatch</code>, <code>train_rollout_summaries.jsonl</code> only exports <em>post-filter</em> kept groups (55/128), whereas <code>do_sync_training</code> exports all pre-filter groups. That made v2's rollout-summary drop rate read 0% even though <code>metrics.jsonl</code> showed 73 skipped groups and 43% discarded sampling tokens.</li>
+                        </ol>
+
+                        <h2>4. <code>tinker-inspect v0.4.0</code> and upstream <code>tinker-cookbook</code> PR #1031</h2>
+
+                        <p>Dogfooding these runs drove <code>tinker-inspect</code> from v0.2 &rarr; <strong><a href="https://github.com/BrunoSE/tinker-inspect/releases/tag/v0.4.0" target="_blank" rel="noopener noreferrer"><code>v0.4.0</code></a></strong> (still zero runtime dependencies, Python 3.11+ stdlib only, zero-CDN HTML):</p>
+
+                        <ul>
+                            <li><strong>Pre-filter reward accuracy &amp; strict stats:</strong> Fixed post-filter reward distortion, added deterministic paired &amp; clustered bootstrap CIs (<code>--cluster-by</code>), explicit <code>Ended How</code> decomposition (<code>completed</code> / <code>token_limit</code> / <code>turn_limit</code> / <code>timeout</code> / <code>parse_error</code>), and ungraded-as-zero accounting.</li>
+                            <li><strong>Repeatable multi-eval tabs:</strong> Attach multiple <code>--eval-before</code> / <code>--eval-after</code> pairs to a single <code>inspect</code> report &mdash; for example, <a href="https://brunose.github.io/tinker-inspect/demo_inkling2_polaris_tir_rl_ood18.html" target="_blank" rel="noopener noreferrer">one TIR RL report with AIME 24+25, OOD Polaris 1/8, and Held-Out 2..4/8 tabs</a>.</li>
+                            <li><strong><code>.jsonl.zst</code> &amp; Prime hosted trace support:</strong> Reads compressed Prime Intellect <code>monitors/file/traces/stream/*.jsonl.zst</code> streams directly (<code>compression.zstd</code> / <code>zstd -dc</code> fallback).</li>
+                            <li><strong>Exact Gantt &rarr; Group linking + upstream PR #1031:</strong> Opened <a href="https://github.com/thinking-machines-lab/tinker-cookbook/pull/1031" target="_blank" rel="noopener noreferrer"><code>thinking-machines-lab/tinker-cookbook#1031</code></a> (7/7 CI green, alongside merged PR #1026 and green PR #1027) to persist optional <code>attributes</code> (<code>group_idx</code>) on <code>timing_spans.jsonl</code>, so clicking any straggler bar in the Gantt jumps directly to that exact trajectory group.</li>
+                            <li><strong>Safety &amp; UX:</strong> Upfront <code>--force</code> overwrite protection (checked before analysis/stdout), light/dark theme persistence, and 390px mobile layout fixes.</li>
+                        </ul>
+
+                        <h2>What these runs still cannot tell you</h2>
+
+                        <ul>
+                            <li><strong>Unconstrained <code>Qwen3-4B</code> ceiling.</strong> We tested <code>Qwen/Qwen3-4B</code> under our exact <code>max_tokens=4096</code> latency budget (both thinking ON and thinking OFF). At 32,768 tokens <code>Qwen3-4B</code> thinking mode would finish far more problems and score dramatically higher &mdash; our result is specifically about <em>accuracy under a fixed 4,096-token budget</em>.</li>
+                            <li><strong>Model capacity asymmetry.</strong> <code>Inkling-2-Mini</code> (~3.4B&ndash;5.4B active, <strong>26.4B total</strong> Looped MoE) and <code>Qwen3-4B</code> / <code>Qwen3.5-4B</code> (<strong>4B</strong> dense) sit in a similar active-compute class, but Inkling-2-Mini has 6.5&times; more total MoE parameters and 48 looped logical layers.</li>
+                            <li><strong>Single seed per RL run.</strong> The big jumps (+21.7 pp and +11.7 pp on AIME, +19.8 pp and +25.0 pp on Polaris <code>1/8</code>) sit well outside their 95% CIs, while the smaller v1 vs. v2 gap (80.8% vs. 76.7% on AIME; 46.9% vs. 50.0% on Polaris <code>1/8</code>) overlaps zero and would need multi-seed runs to separate cleanly.</li>
+                            <li><strong>True async straggler elimination (<code>AsyncConfig</code>).</strong> We wired <code>--async-steps-ahead</code> into <code>polaris_tir_rl.py</code> and verified it in unit tests, but have not yet run the live async comparison against synchronous <code>stream_minibatch</code>.</li>
+                            <li><strong>Free-tier checkpoint storage limit.</strong> Tinker's free tier caps stored checkpoints; TIR RL v2 hit that cap right after saving step <code>000016</code> (on the redundant <code>final</code> alias), so older unused checkpoints need pruning before another training run.</li>
+                        </ul>
+
+                        <p><em>Total compute spent across all new experiments in this post: <strong>$0.00</strong> Tinker API + <strong>3.36 CU</strong> billed on Colab (~1.7% of 200 CU, leaving 196.64 CU; per-run figures above are wall-time estimates totaling ~3.83 CU because Colab does not bill allocation/teardown overhead at the full GPU rate). All interactive reports are live at <a href="https://brunose.github.io/tinker-inspect/" target="_blank" rel="noopener noreferrer">brunose.github.io/tinker-inspect</a>.</em></p>
+
+                        <hr>
+                        <p>Previous post in this series:</p>
+                        <ul>
+                            <li><a href="/blog-inkling-tir-rl.html">From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini</a></li>
+                        </ul>
+                    </article>
+
+                    <div class="back-link">
+                        <a href="/blog.html">&larr; Back to Blog</a>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <div class="foot">
+                <p>&copy; 2026 Bruno Stefoni &middot; <a href="/">Back to the homepage</a></p>
+            </div>
+        </footer>
+    </div>
+</body>
+</html>
