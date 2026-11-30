@@ -406,6 +406,10 @@ h1, h2, h3 { line-height: 1.25; }
 .prose blockquote p:last-child, .post-hero blockquote p:last-child { margin-bottom: 0; }
 .post-hero blockquote { margin: 12px 0 0; font-size: 14px; }
 .prose img { display: block; margin: 0 auto 16px; border: 2px inset var(--chrome); }
+.prose figure { margin: 0 0 18px; }
+.prose figure img { margin-bottom: 6px; }
+.prose figcaption { font-size: 13px; line-height: 1.5; color: var(--ink-faded); text-align: center; }
+.post-md { margin-left: 2px; }
 .mermaid { margin: 0 0 16px; text-align: center; overflow-x: auto; }
 .back-link { margin-top: 24px; padding-top: 12px; border-top: 2px groove var(--chrome); font-size: 14px; }
 

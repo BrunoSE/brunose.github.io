@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="/assets/retro.css">
     <link rel="icon" type="image/png" href="/assets/favicon.png">
     <link rel="alternate" type="application/rss+xml" title="Bruno Stefoni's Blog" href="/feed.xml">
+    <link rel="alternate" type="text/markdown" title="Markdown version of this post" href="/blog-tinker-inspect.md">
 </head>
 <body>
     <div class="page">
@@ -42,6 +43,7 @@
                             <span class="post-tag">Diagnostics</span>
                             <span class="post-tag">Evaluation</span>
                             <span class="post-tag">Open Source</span>
+                            <a class="post-md" href="/blog-tinker-inspect.md">View as Markdown</a>
                         </div>
                         <h1 class="post-title">Why Your RL Logs Lie: Building <code>tinker-inspect</code>, a Zero-Dependency Diagnostics Viewer for Multi-Turn RL</h1>
                         <p class="post-subtitle">Five ways multi-turn RL training logs mislead, and the one-command CLI that reports each of them from a Tinker log directory.</p>
@@ -59,6 +61,11 @@
 <pre><code>uvx tinker-inspect /path/to/tinker/log_dir</code></pre>
 
                         <p>Zero runtime dependencies (Python 3.11+ stdlib only, 96 kB wheel, installs in milliseconds via <code>uvx</code>). Every example below links to a live interactive report generated directly by <code>tinker-inspect</code>.</p>
+
+                        <figure>
+                            <a href="https://brunose.github.io/tinker-inspect/demo_inkling2_polaris_tir_rl_ood18.html" target="_blank" rel="noopener noreferrer"><img src="/assets/blog/tinker-inspect-overview.webp" alt="tinker-inspect report for the 16-step Python TIR RL run: summary tiles for run time, pre-filter reward, constant-group drop, multi-turn prefill and eval success, above three health-check warnings." width="2400" height="868" loading="lazy"></a>
+                            <figcaption>The top of the report for the 16-step Python TIR RL run: pre-filter reward <code>0.527 &rarr; 0.703</code>, <code>52%</code> of groups dropped, <code>1.86&times;</code> prefill, and three warnings, one of them <code>50%</code> sampling idle wait. <a href="https://brunose.github.io/tinker-inspect/demo_inkling2_polaris_tir_rl_ood18.html" target="_blank" rel="noopener noreferrer">Open the interactive report</a>.</figcaption>
+                        </figure>
 
                         <h2>5 hidden RL failure modes <code>tinker-inspect</code> catches</h2>
 
@@ -88,11 +95,21 @@
 
                         <p>A step-level wall timer hides how much time concurrent rollouts spend sitting idle waiting for one slow trajectory. On our Python TIR RL run, <code>tinker-inspect</code> parsed <code>timing_spans.jsonl</code> and surfaced <strong><code>50%</code> sampling idle wait</strong> (<code>2.01&times;</code> median straggler ratio, peak <strong><code>3.77&times;</code></strong> at step 12; <code>policy_sample=14.18s/turn</code> vs. <code>env_step=0.13s/turn</code>).</p>
 
+                        <figure>
+                            <a href="https://brunose.github.io/tinker-inspect/demo_inkling2_polaris_tir_rl_ood18.html#gantt" target="_blank" rel="noopener noreferrer"><img src="/assets/blog/tinker-inspect-gantt.webp" alt="Step timing Gantt for step 12 of the TIR RL run: seven short rollout bars and one long red bar for the slowest rollout, followed by the training step." width="2400" height="769" loading="lazy"></a>
+                            <figcaption>Step 12, the worst straggler step (<code>3.77&times;</code>): mean rollout <code>34.4s</code>, slowest rollout <code>129.6s</code>, and the whole batch waits for it before training starts. <a href="https://brunose.github.io/tinker-inspect/demo_inkling2_polaris_tir_rl_ood18.html#gantt" target="_blank" rel="noopener noreferrer">Open the interactive report</a>.</figcaption>
+                        </figure>
+
                         <p>To make stragglers directly debuggable, I opened upstream PR <a href="https://github.com/thinking-machines-lab/tinker-cookbook/pull/1031" target="_blank" rel="noopener noreferrer"><code>thinking-machines-lab/tinker-cookbook#1031</code></a> (<code>7/7</code> CI green) to persist optional span <code>attributes</code> (<code>group_idx</code>) on rollout timing spans. In <code>tinker-inspect v0.4.0</code>, clicking any long bar in the per-step Gantt jumps straight to that exact trajectory group and opens its turns and tool calls.</p>
 
                         <h3>4. <code>Ended How</code> decomposition (why scalar accuracy misleads)</h3>
 
                         <p>A single accuracy number lumps together "wrong reasoning," "ran out of tokens inside <code>&lt;think&gt;</code>," "hit <code>max_turns</code>," "timed out," and "parse error." <code>tinker-inspect</code> breaks every evaluation into explicit end states (<code>completed</code>, <code>token_limit</code>, <code>turn_limit</code>, <code>timeout</code>, <code>parse_error</code>) and reports <code>success | completed</code> alongside overall accuracy.</p>
+
+                        <figure>
+                            <a href="https://brunose.github.io/tinker-inspect/demo_inkling2_polaris_tir_rl_ood18.html#evaldiff" target="_blank" rel="noopener noreferrer"><img src="/assets/blog/tinker-inspect-ended-how.webp" alt="Ended How breakdown for AIME 24+25, Base TIR against Step-16 TIR RL: stacked bars of completed, token_limit and turn_limit rollouts, with success rate per end state." width="2400" height="826" loading="lazy"></a>
+                            <figcaption><code>Ended How</code> for AIME 24+25, Base TIR vs. Step-16 TIR RL: completed rollouts go from <code>84</code> (<code>70%</code>) to <code>106</code> (<code>88%</code>) of <code>120</code>, and every rollout that hit a token or turn limit scored zero. <a href="https://brunose.github.io/tinker-inspect/demo_inkling2_polaris_tir_rl_ood18.html#evaldiff" target="_blank" rel="noopener noreferrer">Open the interactive report</a>.</figcaption>
+                        </figure>
 
                         <p>Three places where <code>Ended How</code> immediately changed our diagnosis:</p>
 
@@ -101,6 +118,11 @@
                             <li><strong>Diagnosing <code>Qwen/Qwen3-4B</code> on AIME 2024+2025 (<a href="https://brunose.github.io/tinker-inspect/series_aime2425_ladder.html" target="_blank" rel="noopener noreferrer">series_aime2425_ladder.html</a>):</strong> Under a fixed <code>4,096</code>-token budget, <code>Qwen3-4B</code> BF16 (<code>enable_thinking=True</code>) scored <strong><code>2.5%</code></strong>, not because it failed at math (<code>3/3 = 100.0%</code> when finished!), but because <strong><code>117/120</code> (<code>97.5%</code>)</strong> hit <code>token_limit</code> (<code>110</code> inside <code>&lt;think&gt;</code>). Turning thinking off raised completion to <code>75.8%</code>, but dropped <code>success | completed</code> to <code>27.5%</code> (<code>20.8%</code> overall).</li>
                             <li><strong>Seeing <em>how</em> RL improved Inkling-2-Mini:</strong> On AIME 24+25, Base TIR was already <strong><code>98.8%</code></strong> accurate (<code>83/84</code>) when it finished, with <code>30%</code> cutoffs; 16 steps of TIR RL (<code>80.8%</code>) won primarily by cutting blowups (<code>30% &rarr; 11.7%</code>) and tokens (<code>-36%</code>).</li>
                         </ul>
+
+                        <figure>
+                            <a href="https://brunose.github.io/tinker-inspect/series_aime2425_ladder.html" target="_blank" rel="noopener noreferrer"><img src="/assets/blog/tinker-inspect-aime-series.webp" alt="tinker-inspect series report for zero-shot AIME 2024+2025 at 4,096 tokens: a config-mismatch warning, summary tiles, a bar chart of success across eight arms and a scatter of accuracy against mean output tokens." width="2400" height="1234" loading="lazy"></a>
+                            <figcaption>Eight arms on zero-shot AIME 24+25 at <code>4,096</code> tokens: <code>Qwen3-4B</code> at <code>2.5%</code> (thinking on) and <code>20.8%</code> (thinking off), Inkling Step-16 TIR RL at <code>80.8%</code>. The banner at the top is the automatic config-mismatch warning. <a href="https://brunose.github.io/tinker-inspect/series_aime2425_ladder.html" target="_blank" rel="noopener noreferrer">Open the interactive report</a>.</figcaption>
+                        </figure>
 
                         <h3>5. Statistical footguns &amp; multi-format evaluation</h3>
 
