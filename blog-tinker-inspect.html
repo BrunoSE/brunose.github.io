@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Why Your RL Logs Lie: Building tinker-inspect, a Zero-Dependency Diagnostics Viewer for Multi-Turn RL | Bruno Stefoni</title>
+    <meta name="description" content="Five ways multi-turn RL training logs mislead (post-filter reward, prefill amplification, straggler waits, lumped end states, statistical footguns) and tinker-inspect, a zero-dependency CLI on PyPI that reports each one.">
+    <meta name="author" content="Bruno Stefoni">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://brunose.github.io/blog-tinker-inspect.html">
+    <meta property="og:title" content="Why Your RL Logs Lie: Building tinker-inspect, a Zero-Dependency Diagnostics Viewer for Multi-Turn RL">
+    <meta property="og:description" content="Five ways multi-turn RL training logs mislead, and tinker-inspect (v0.4.0, MIT, on PyPI), a zero-dependency CLI that reports each one from a Tinker log directory in one command.">
+    <meta property="og:image" content="https://brunose.github.io/assets/preview.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/assets/retro.css">
+    <link rel="icon" type="image/png" href="/assets/favicon.png">
+    <link rel="alternate" type="application/rss+xml" title="Bruno Stefoni's Blog" href="/feed.xml">
+</head>
+<body>
+    <div class="page">
+        <header class="masthead small">
+            <a href="/" class="wordart">Bruno's Homepage</a>
+        </header>
+
+        <nav class="navbar" aria-label="Main">
+            <a href="/" class="btn98">Home</a>
+            <a href="/blog.html" class="btn98 active">Blog</a>
+            <a href="/chatbot.html" class="btn98">AI Chatbot</a>
+        </nav>
+
+        <main>
+            <section class="win">
+                <div class="win-bar">
+                    <span class="win-title">tinker-inspect.txt - Notepad</span>
+                    <span class="win-btns" aria-hidden="true"><i>_</i><i>&#9633;</i><i>&times;</i></span>
+                </div>
+                <div class="win-body">
+                    <div class="post-hero">
+                        <div class="post-meta">
+                            <span class="post-date">November 29, 2026</span>
+                            <span class="post-tag">Reinforcement Learning</span>
+                            <span class="post-tag">Diagnostics</span>
+                            <span class="post-tag">Evaluation</span>
+                            <span class="post-tag">Open Source</span>
+                        </div>
+                        <h1 class="post-title">Why Your RL Logs Lie &mdash; Building <code>tinker-inspect</code>, a Zero-Dependency Diagnostics Viewer for Multi-Turn RL</h1>
+                        <p class="post-subtitle">Five ways multi-turn RL training logs mislead, and the one-command CLI that reports each of them from a Tinker log directory.</p>
+                    </div>
+
+                    <hr class="rule">
+
+                    <article class="prose">
+                        <p>Standard RL training logs make broken runs look healthy and healthy runs look flat.</p>
+
+                        <p>Over the last few weeks of running multi-turn tool-use RL on <a href="https://github.com/thinking-machines-lab/tinker-cookbook" target="_blank" rel="noopener noreferrer">Tinker</a> and <a href="https://github.com/PrimeIntellect-ai/verifiers" target="_blank" rel="noopener noreferrer">Prime Intellect</a>, the most expensive bugs we hit were never crashes &mdash; they were silent metric distortions: 71% of rollouts dropped before metrics were computed, 3.45&times; hidden multi-turn prefill amplification, 50% of sampling time spent waiting on stragglers, and an evaluation where 97.5% of episodes were token-limit cutoffs rather than wrong answers.</p>
+
+                        <p>I built <strong><a href="https://github.com/BrunoSE/tinker-inspect" target="_blank" rel="noopener noreferrer"><code>tinker-inspect</code></a></strong> (<code>v0.4.0</code>, MIT, now live on <a href="https://pypi.org/project/tinker-inspect/" target="_blank" rel="noopener noreferrer">PyPI</a>) to surface all of those automatically in one terminal command and one self-contained, zero-CDN HTML report:</p>
+
+<pre><code>uvx tinker-inspect /path/to/tinker/log_dir</code></pre>
+
+                        <p>Zero runtime dependencies (Python 3.11+ stdlib only, 96 kB wheel, installs in milliseconds via <code>uvx</code>). Every example below links to a live interactive report generated directly by <code>tinker-inspect</code>.</p>
+
+                        <h2>5 hidden RL failure modes <code>tinker-inspect</code> catches</h2>
+
+                        <h3>1. Post-filter reward distortion &amp; hidden group drop rates</h3>
+
+                        <p>In <code>tinker_cookbook.rl.train</code> with <code>remove_constant_reward_groups=True</code>, <code>metrics.jsonl</code> is logged <em>after</em> the filter. That creates two nasty illusions:</p>
+
+                        <ul>
+                            <li><strong>Hidden wasted compute:</strong> <code>env/all/by_group/frac_mixed</code> reads <code>1.0</code> even when <strong>71%</strong> of sampled groups were dropped (<code>283</code> of <code>400</code>, <code>269</code> of them all-good, in <a href="https://brunose.github.io/tinker-inspect/demo_full25.html" target="_blank" rel="noopener noreferrer">demo_full25.html</a>).</li>
+                            <li><strong>Flat-looking reward on a winning run:</strong> In our 16-step Python TIR RL run (<a href="https://brunose.github.io/tinker-inspect/demo_inkling2_polaris_tir_rl_ood18.html" target="_blank" rel="noopener noreferrer">demo_inkling2_polaris_tir_rl_ood18.html</a>), post-filter trained reward looked completely flat (<strong><code>0.604 &rarr; 0.607</code></strong>, <code>+0.003</code>) while pre-filter reward across all sampled rollouts actually jumped <strong><code>0.527 &rarr; 0.703</code></strong> (<code>+0.176</code>), because easy solved problems were silently filtered out as all-good groups (<code>52%</code> dropped).</li>
+                        </ul>
+
+                        <p><code>tinker-inspect</code> reconciles pre-filter <code>iteration_*/train_rollout_summaries.jsonl</code> against post-filter <code>metrics.jsonl</code> to separate true sampled reward from post-filter trained reward and report exact <code>mixed</code> / <code>all_good</code> / <code>all_bad</code> drop rates. Cross-checking those two files even caught a real upstream discrepancy in <code>do_sync_training_with_stream_minibatch</code> (<a href="https://brunose.github.io/tinker-inspect/compare_tir_v1_vs_v2.html" target="_blank" rel="noopener noreferrer">compare_tir_v1_vs_v2.html</a>): streaming mode only exports post-filter kept groups (<code>55/128</code>) to rollout summaries, hiding <code>73</code> skipped groups and <code>43%</code> discarded sampling tokens until <code>metrics.jsonl</code> is reconciled beside it.</p>
+
+                        <h3>2. Multi-turn prefill amplification (2&times;&ndash;4&times; hidden tokens)</h3>
+
+                        <p>Counting unique trajectory tokens severely understates multi-turn RL cost because every assistant turn re-prefills the growing prompt and tool-output history.</p>
+
+                        <ul>
+                            <li>On our 4-turn Python TIR RL run: <strong><code>1.86&times;</code></strong> prefill-to-unique ratio (<code>2.43M</code> prefill vs. <code>1.31M</code> unique, <code>55%</code> measured prefix cache hits).</li>
+                            <li>On a multi-turn git tool-use RL run (<a href="https://brunose.github.io/tinker-inspect/demo_full25.html" target="_blank" rel="noopener noreferrer">demo_full25.html</a>): <strong><code>3.45&times;</code></strong> prefill amplification (<code>~76%</code> prefix-cacheable).</li>
+                        </ul>
+
+                        <p><code>tinker-inspect</code> reads native <code>tokens/*</code> and <code>cost/*</code> from <code>tinker-cookbook</code> <code>main</code>, and falls back to exact turn-by-turn reconstruction (<code>sum(ob_len)</code> vs. <code>final_ob_len</code> plus prefix-cacheable split) on older logs. Offline by default; pass <code>--rates</code> or <code>--fetch-pricing</code> when you want USD estimates on older runs.</p>
+
+                        <h3>3. Synchronous straggler walls &amp; exact Gantt &rarr; Group linking</h3>
+
+                        <p>A step-level wall timer hides how much time concurrent rollouts spend sitting idle waiting for one slow trajectory. On our Python TIR RL run, <code>tinker-inspect</code> parsed <code>timing_spans.jsonl</code> and surfaced <strong><code>50%</code> sampling idle wait</strong> (<code>2.01&times;</code> median straggler ratio, peak <strong><code>3.77&times;</code></strong> at step 12; <code>policy_sample=14.18s/turn</code> vs. <code>env_step=0.13s/turn</code>).</p>
+
+                        <p>To make stragglers directly debuggable, I opened upstream PR <a href="https://github.com/thinking-machines-lab/tinker-cookbook/pull/1031" target="_blank" rel="noopener noreferrer"><code>thinking-machines-lab/tinker-cookbook#1031</code></a> (<code>7/7</code> CI green) to persist optional span <code>attributes</code> (<code>group_idx</code>) on rollout timing spans. In <code>tinker-inspect v0.4.0</code>, clicking any long bar in the per-step Gantt jumps straight to that exact trajectory group and opens its turns and tool calls.</p>
+
+                        <h3>4. <code>Ended How</code> decomposition (why scalar accuracy misleads)</h3>
+
+                        <p>A single accuracy number lumps together "wrong reasoning," "ran out of tokens inside <code>&lt;think&gt;</code>," "hit <code>max_turns</code>," "timed out," and "parse error." <code>tinker-inspect</code> breaks every evaluation into explicit end states (<code>completed</code>, <code>token_limit</code>, <code>turn_limit</code>, <code>timeout</code>, <code>parse_error</code>) and reports <code>success | completed</code> alongside overall accuracy.</p>
+
+                        <p>Three places where <code>Ended How</code> immediately changed our diagnosis:</p>
+
+                        <ul>
+                            <li><strong>Rescuing a flat RL run (<a href="https://brunose.github.io/tinker-inspect/compare_polaris_v1_vs_v2.html" target="_blank" rel="noopener noreferrer">compare_polaris_v1_vs_v2.html</a>):</strong> Run #1 looked dead (<code>+0.0 pp</code>) until pre-filter summaries showed <strong><code>61.3%</code> <code>max_tokens</code> cutoffs</strong> and <code>109/192</code> all-bad groups. Run #2 raised <code>max_tokens</code> from <code>2048 &rarr; 4096</code> (and also changed group size, learning rate and training split), which cut truncation to <code>19.8%</code> and came out at <strong><code>+10.9 pp</code></strong> (<code>56.2% &rarr; 67.2%</code>).</li>
+                            <li><strong>Diagnosing <code>Qwen/Qwen3-4B</code> on AIME 2024+2025 (<a href="https://brunose.github.io/tinker-inspect/series_aime2425_ladder.html" target="_blank" rel="noopener noreferrer">series_aime2425_ladder.html</a>):</strong> Under a fixed <code>4,096</code>-token budget, <code>Qwen3-4B</code> BF16 (<code>enable_thinking=True</code>) scored <strong><code>2.5%</code></strong> &mdash; not because it failed at math (<code>3/3 = 100.0%</code> when finished!), but because <strong><code>117/120</code> (<code>97.5%</code>)</strong> hit <code>token_limit</code> (<code>110</code> inside <code>&lt;think&gt;</code>). Turning thinking off raised completion to <code>75.8%</code>, but dropped <code>success | completed</code> to <code>27.5%</code> (<code>20.8%</code> overall).</li>
+                            <li><strong>Seeing <em>how</em> RL improved Inkling-2-Mini:</strong> On AIME 24+25, Base TIR was already <strong><code>98.8%</code></strong> accurate (<code>83/84</code>) when it finished, with <code>30%</code> cutoffs; 16 steps of TIR RL (<code>80.8%</code>) won primarily by cutting blowups (<code>30% &rarr; 11.7%</code>) and tokens (<code>-36%</code>).</li>
+                        </ul>
+
+                        <h3>5. Statistical footguns &amp; multi-format evaluation</h3>
+
+                        <p>Comparing checkpoints across JSONL dumps is full of quiet traps: dropping ungraded rows inflates scores, pooling splits without warning skews averages, mismatching <code>max_tokens</code> creates apples-to-oranges claims, and naive per-episode bootstrapping overstates confidence when tasks are clustered by pattern or family.</p>
+
+                        <p><code>tinker-inspect</code> enforces strict defaults across <code>diff</code>, <code>series</code>, and <code>inspect</code>:</p>
+
+                        <ul>
+                            <li><strong>Deterministic 95% bootstrap CIs</strong> (<code>10,000</code> resamples, <code>seed=42</code>, shared between <code>diff</code> and <code>series</code>), with <strong><code>--cluster-by</code></strong> (errors explicitly on unknown fields or <code>&lt;5</code> clusters &mdash; never silently falls back to zero-width intervals).</li>
+                            <li><strong>Ungraded / errored rows count as <code>0.0</code></strong> (never silently omitted), with automatic warnings for unmatched task counts, config mismatches (<code>max_tokens</code>, <code>max_turns</code>), and multi-split pooling.</li>
+                            <li><strong>Repeatable multi-eval tabs</strong> on <code>inspect</code> (attach AIME + OOD + held-out eval diffs as tabs in one report, e.g. <a href="https://brunose.github.io/tinker-inspect/demo_inkling2_polaris_tir_rl_ood18.html" target="_blank" rel="noopener noreferrer">demo_inkling2_polaris_tir_rl_ood18.html</a>).</li>
+                            <li><strong>Cross-framework input:</strong> Reads Tinker eval JSONLs, <code>git_tool_rl</code> / <code>verifiers</code> exports, and <strong>Prime Intellect hosted <code>.jsonl.zst</code> trace streams</strong> (<code>monitors/file/traces/stream/*.jsonl.zst</code>, via Python 3.14 <code>compression.zstd</code> or <code>zstd -dc</code> fallback).</li>
+                        </ul>
+
+                        <h2>Five commands you actually use</h2>
+
+<pre><code># 1. Inspect a Tinker RL run (terminal health check + self-contained HTML)
+uvx tinker-inspect /path/to/log_dir
+
+# 2. Attach multiple before/after eval pairs as interactive tabs
+uvx tinker-inspect /path/to/log_dir \
+  --eval-before base_heldout.jsonl --eval-after final_heldout.jsonl \
+  --base-label "Base Held-Out" --final-label "Final Held-Out" \
+  --eval-before base_ood.jsonl --eval-after final_ood.jsonl \
+  --base-label "Base OOD" --final-label "Final OOD" \
+  --sanitize-paths --out report.html --open
+
+# 3. Standalone paired diff with cluster bootstrap + CI regression gate (exits 2 on regression)
+uvx tinker-inspect diff base.jsonl.zst final.jsonl.zst \
+  --cluster-by family --fail-if-regression success --out diff.html
+
+# 4. Side-by-side run comparison or multi-checkpoint progression curve + flip heatmap
+uvx tinker-inspect compare run_v1/ run_v2/ --out compare.html
+uvx tinker-inspect series "Base=base.jsonl" "Step 16=s16.jsonl" "Step 32=s32.jsonl" --out series.html
+
+# 5. Live-watch an active RL run and exit 2 immediately on KL0 drift or health failure
+uvx tinker-inspect watch /path/to/active/log_dir --interval 5 --fail-fast</code></pre>
+
+                        <p>A few small details I care about in CLI tools: default HTML paths refuse silent overwrite unless you pass <code>-f/--force</code> (checked <em>before</em> analysis or <code>--json</code> stdout emission), <code>--sanitize-paths</code> strips local home directories before sharing HTML files publicly, and every report works offline in light/dark mode down to 390px mobile screens with zero external scripts or CDNs.</p>
+
+                        <h2>Try it</h2>
+
+                        <ul>
+                            <li><strong>Run now:</strong> <code>uvx tinker-inspect /path/to/log_dir</code></li>
+                            <li><strong>PyPI:</strong> <a href="https://pypi.org/project/tinker-inspect/" target="_blank" rel="noopener noreferrer">pypi.org/project/tinker-inspect</a></li>
+                            <li><strong>GitHub (MIT):</strong> <a href="https://github.com/BrunoSE/tinker-inspect" target="_blank" rel="noopener noreferrer">github.com/BrunoSE/tinker-inspect</a></li>
+                            <li><strong>Live Interactive Demos:</strong> <a href="https://brunose.github.io/tinker-inspect/" target="_blank" rel="noopener noreferrer">brunose.github.io/tinker-inspect</a></li>
+                        </ul>
+
+                        <hr>
+                        <p>The experiments these examples come from:</p>
+                        <ul>
+                            <li><a href="/blog-inkling-tir-rl.html">From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini</a></li>
+                            <li><a href="/blog-inkling-aime-diagnostics.html">Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B</a></li>
+                        </ul>
+                    </article>
+
+                    <div class="back-link">
+                        <a href="/blog.html">&larr; Back to Blog</a>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <div class="foot">
+                <p>&copy; 2026 Bruno Stefoni &middot; <a href="/">Back to the homepage</a></p>
+            </div>
+        </footer>
+    </div>
+</body>
+</html>

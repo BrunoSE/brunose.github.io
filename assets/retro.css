@@ -373,6 +373,7 @@ h1, h2, h3 { line-height: 1.25; }
     padding: 0 4px;
     overflow-wrap: anywhere;
 }
+.prose a { overflow-wrap: anywhere; }
 .prose pre {
     background: #0d1117;
     color: #e6edf3;

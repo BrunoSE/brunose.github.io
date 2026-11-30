@@ -7,7 +7,15 @@
     <atom:link href="https://brunose.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Technical writing on agents, reinforcement learning, and production AI.</description>
     <language>en-us</language>
-    <lastBuildDate>Sun, 29 Nov 2026 22:14:00 GMT</lastBuildDate>
+    <lastBuildDate>Mon, 30 Nov 2026 02:05:00 GMT</lastBuildDate>
+
+    <item>
+        <title>Why Your RL Logs Lie: Building tinker-inspect, a Zero-Dependency Diagnostics Viewer for Multi-Turn RL</title>
+        <link>https://brunose.github.io/blog-tinker-inspect.html</link>
+        <guid isPermaLink="true">https://brunose.github.io/blog-tinker-inspect.html</guid>
+        <pubDate>Mon, 30 Nov 2026 02:05:00 GMT</pubDate>
+        <description>Five ways multi-turn RL training logs mislead (post-filter reward, prefill amplification, straggler waits, lumped end states, statistical footguns) and tinker-inspect v0.4.0, a zero-dependency CLI on PyPI that reports each one from a Tinker log directory.</description>
+    </item>
 
     <item>
         <title>Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B</title>
