@@ -15,6 +15,8 @@ Every blog post has a Markdown version at the same URL with `.md` in place of `.
 
 ## Blog posts
 
+- [2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget](https://brunose.github.io/blog-l4-grpo-qwen3-aime.md): Single-GPU LoRA GRPO on a Colab L4 takes Qwen3-4B from 2.50% to 22.50% on zero-shot AIME 2024 + 2025 at 4,096 tokens, with three isolated failure modes. (Dec 11, 2026)
+- [Training a Model to Audit Itself for $0.00: Replicating and Stress-Testing Introspective Oversight on Inkling-2-Mini](https://brunose.github.io/blog-inkling-introspective-oversight.md): A two-stage introspective observer on free Inkling-2-Mini, a capability check on AIME, and ablations on tool-call leakage, hybrid readout and chain-of-thought self-rationalization. (Dec 11, 2026)
 - [Why Your RL Logs Lie: Building tinker-inspect, a Zero-Dependency Diagnostics Viewer for Multi-Turn RL](https://brunose.github.io/blog-tinker-inspect.md): Five ways multi-turn RL training logs mislead, and the CLI that reports each one from a Tinker log directory. (Nov 29, 2026)
 - [Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B](https://brunose.github.io/blog-inkling-aime-diagnostics.md): Zero-shot AIME 2024 + 2025 on free Inkling-2-Mini, a second tool-integrated RL run that acts on tinker-inspect's diagnostics, and Qwen3-4B under the same token budget. (Nov 29, 2026)
 - [From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini](https://brunose.github.io/blog-inkling-tir-rl.md): Thinking-effort tuning, diagnostic-driven RL, and 16 steps of multi-turn Python tool-integrated RL on Tinker's free tier. (Nov 25, 2026)

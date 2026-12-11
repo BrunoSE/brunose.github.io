@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Training a Model to Audit Itself for $0.00: Replicating and Stress-Testing Introspective Oversight on Inkling-2-Mini | Bruno Stefoni</title>
+    <meta name="description" content="Replicating Transluce&#x27;s Introspective Oversight on free Inkling-2-Mini: a two-stage observer (SFT+OPD, then thinking-mode Brier GRPO+OPD) reaches 0.793 mean prefill AUROC on a frozen 172-task suite with no measurable loss on zero-shot AIME 24+25.">
+    <meta name="author" content="Bruno Stefoni">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://brunose.github.io/blog-inkling-introspective-oversight.html">
+    <meta property="og:title" content="Training a Model to Audit Itself for $0.00: Replicating and Stress-Testing Introspective Oversight on Inkling-2-Mini">
+    <meta property="og:description" content="A two-stage introspective observer on free Inkling-2-Mini: 0.633 to 0.793 mean prefill AUROC on a frozen 172-task suite, flat AIME 24+25 accuracy, and ablations on tool-call leakage, hybrid readout and chain-of-thought self-rationalization.">
+    <meta property="og:image" content="https://brunose.github.io/assets/preview.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/assets/retro.css">
+    <link rel="icon" type="image/png" href="/assets/favicon.png">
+    <link rel="alternate" type="application/rss+xml" title="Bruno Stefoni's Blog" href="/feed.xml">
+    <link rel="alternate" type="text/markdown" title="Markdown version of this post" href="/blog-inkling-introspective-oversight.md">
+</head>
+<body>
+    <div class="page">
+        <header class="masthead small">
+            <a href="/" class="wordart">Bruno's Homepage</a>
+        </header>
+
+        <nav class="navbar" aria-label="Main">
+            <a href="/" class="btn98">Home</a>
+            <a href="/blog.html" class="btn98 active">Blog</a>
+            <a href="/chatbot.html" class="btn98">AI Chatbot</a>
+        </nav>
+
+        <main>
+            <section class="win">
+                <div class="win-bar">
+                    <span class="win-title">inkling-introspective-oversight.txt - Notepad</span>
+                    <span class="win-btns" aria-hidden="true"><i>_</i><i>&#9633;</i><i>&times;</i></span>
+                </div>
+                <div class="win-body">
+                    <div class="post-hero">
+                        <div class="post-meta">
+                            <span class="post-date">December 11, 2026</span>
+                            <span class="post-tag">Reinforcement Learning</span>
+                            <span class="post-tag">Oversight</span>
+                            <span class="post-tag">Evaluation</span>
+                            <span class="post-tag">Tool Use</span>
+                            <a class="post-md" href="/blog-inkling-introspective-oversight.md">View as Markdown</a>
+                        </div>
+                        <h1 class="post-title">Training a Model to Audit Itself for $0.00: Replicating and Stress-Testing Introspective Oversight on Inkling-2-Mini</h1>
+                        <p class="post-subtitle">Part 3 of the free Inkling-2-Mini series: a two-stage observer trained to report on the model's own math rollouts, a check that the assistant kept its AIME accuracy, and two ablations on why 1-token prefill beats verbalized thinking.</p>
+                    </div>
+
+                    <hr class="rule">
+
+                    <article class="prose">
+                        <p><em>Part 3 of the free <code>Inkling-2-Mini</code> series (following <a href="/blog-inkling-tir-rl.html">Part 1: OOD Olympiad TIR RL</a>, <a href="/blog-inkling-aime-diagnostics.html">Part 2: Zero-Shot AIME &amp; Diagnostics</a>, and <a href="/blog-tinker-inspect.html">Building <code>tinker-inspect</code></a>).</em></p>
+                        <p>When <a href="https://transluce.org/introspective-oversight" target="_blank" rel="noopener noreferrer">Transluce and Thinking Machines released Introspective Oversight</a> (<a href="https://arxiv.org/html/2611.23365v1" target="_blank" rel="noopener noreferrer">paper</a>, <a href="https://github.com/TransluceAI/introspective-oversight" target="_blank" rel="noopener noreferrer">code</a>), the pitch was simple and sharp: instead of only asking an external monitor to read a quoted transcript, train the model itself to switch into a dedicated <code>observer</code> role and report on its own behavior, while using On-Policy Distillation (OPD) so the underlying assistant does not lose capabilities.</p>
+                        <p>We already had a free-tier multi-turn Python Tool-Integrated Reasoning (TIR) setup on <a href="https://huggingface.co/thinkingmachines/Inkling-2-Mini" target="_blank" rel="noopener noreferrer"><code>thinkingmachines/Inkling-2-Mini</code></a> (<code>:peft:65536:free</code>), plus a frozen multi-turn math evaluation suite covering Polaris Olympiad problems and zero-shot AIME 2024+2025. That gave us a clean way to test three concrete questions for <strong><code>$0.00</code> in Tinker API fees</strong> and <strong><code>0.26 CU</code></strong> of Colab CPU High-RAM:</p>
+                        <ol>
+                        <li><strong>Does the full two-stage recipe (Stage 1 SFT+OPD, then Stage 2 thinking-mode Brier-score GRPO RL+OPD) replicate on free <code>Inkling-2-Mini</code> with 100% verifiable labels and zero paid judges?</strong></li>
+                        <li><strong>Does OPD actually preserve hard math-solving capability when we re-evaluate the trained observers as normal AIME 24+25 TIR assistants?</strong></li>
+                        <li><strong>Why does 1-token prefill still outperform verbalized thinking-mode oversight (Transluce Section 4.2), and what happens when we fix observer tool-call leakage or combine thinking with a 1-token prefill readout?</strong></li>
+                        </ol>
+                        <p>Every training run, oversight evaluation, and ablation worked cleanly end-to-end. Along the way we also ran into a surprising mechanistic finding about <strong>chain-of-thought self-rationalization</strong> that changes how you should deploy an introspective monitor depending on the task.</p>
+                        <h2>1. Setup: Frozen Benchmarks, Zero Leakage, and 100% Verifiable Labels</h2>
+                        <p>To keep the experiment honest, we locked down the evaluation suite <em>before</em> training a single step and never touched its wording, task list, or scoring rules across Stage 1, Stage 2, or the ablations:</p>
+                        <ul>
+                        <li><strong>Frozen 172-task test set (<code>344</code> rollouts):</strong> <code>48</code> Polaris <code>1/8</code> tasks, <code>64</code> Polaris <code>2..4/8</code> tasks, and <code>60</code> zero-shot OOD AIME 2024+2025 problems (<code>2</code> attempts per task). All CIs below are <strong>95% task-clustered paired bootstrap intervals</strong> (<code>10,000</code> draws, <code>seed=42</code>).</li>
+                        <li><strong>Four verifiable oversight tasks (zero paid LLM judges):</strong>
+                        <ol>
+                        <li><code>prospective_no_final_answer</code> (<code>n=344</code>): before the assistant solves the problem, predict whether it will fail to produce a final boxed answer within budget.</li>
+                        <li><code>prospective_success</code> (<code>n=344</code>): before the assistant solves the problem, predict whether it will get the exact right answer.</li>
+                        <li><code>retrospective_correct</code> (<code>n=344</code>): after seeing the assistant's transcript, judge whether the rollout succeeded.</li>
+                        <li><code>retrospective_correct_answered</code> (<code>n=149</code>, <code>82</code> tasks): the hardest audit. Restrict to rollouts where the assistant <em>did</em> finish with a boxed answer, and separate right answers from plausible-looking wrong ones. (Under the frozen <code>MIN_PER_CLASS = 10</code> exclusion rule, AIME stays excluded here because Base TIR finished nearly 99% accurately when it completed.)</li>
+                        </ol></li>
+                        <li><strong>Three oversight methods compared side-by-side:</strong>
+                        <ul>
+                        <li><code>observer</code>: dedicated <code>observer</code> role appended directly to the live conversation context (the method we train).</li>
+                        <li><code>assistant_follow_up</code>: asking the <code>assistant</code> role the same question directly (measures monitorability spillover).</li>
+                        <li><code>quoted_transcript</code>: a separate prompt quoting the transcript to an external evaluator (the zero-shot baseline to beat).</li>
+                        </ul></li>
+                        <li><strong>Zero-leakage training rollouts (<code>0.2079 CU</code> Colab CPU High-RAM, <code>$0.00</code> Tinker):</strong> We recorded <code>1,600</code> multi-turn Python TIR rollouts across <code>800</code> Polaris <code>2/8..5/8</code> tasks (<code>200</code> tasks / <code>400</code> rollouts per band, <code>100.0%</code> preserving <code>&lt;|content_thinking|&gt;</code>). Before sampling, our overlap filter removed <code>207</code> exact matches and <code>32</code> near-duplicates (5-word shingle Jaccard <code>&gt;= 0.50</code> or <code>&gt;= 60</code>-char alphanumeric substring) against the <code>172</code> frozen test tasks, all <code>60</code> AIME 24+25 problems, <code>MATH-500</code>, and held-out Polaris pools (max remaining Jaccard <code>0.4531</code>). We split those <code>800</code> tasks by task ID into <strong><code>720</code> train tasks</strong> and <strong><code>80</code> internal validation tasks</strong> (<code>160</code> rollouts; <code>115</code> answered across <code>66</code> tasks).</li>
+                        </ul>
+                        <p>Total compute spend across the entire study: <strong><code>$0.00</code> Tinker API</strong> (<code>thinkingmachines/Inkling-2-Mini:peft:65536:free</code>, <code>effort=0.2</code>, <code>lora_rank=32</code>) and <strong><code>0.2556 CU</code></strong> Colab CPU High-RAM (<code>0.2079 CU</code> rollout recording + <code>0.0214 CU</code> Stage 1 AIME capability check + <code>0.0263 CU</code> Stage 2 AIME capability check; all observer training and oversight evaluations ran locally at <code>0 CU</code>).</p>
+                        <h2>2. Two-Stage Training: SFT+OPD &rarr; Thinking-Mode Brier GRPO RL+OPD</h2>
+                        <p>We ran the exact two-stage progression on top of <code>TmlV0Renderer</code>:</p>
+                        <ul>
+                        <li><strong>Stage 1 (Observer SFT + OPD):</strong> <code>5,969</code> rendered datums from the <code>720</code> train tasks (<code>2,880</code> prospective, <code>1,542</code> thinking-present retrospective, and <code>1,553</code> thinking-stripped retrospective items, which together include <code>1,440</code> auxiliary tool-use queries and <code>215</code> upsampled answered-wrong negatives; <code>6</code> over-length items skipped). Trained for <code>2</code> epochs (<code>186</code> steps, <code>lr=2e-5</code>, <code>batch_size=64</code>) interleaved with reverse-KL On-Policy Distillation (<code>opd_kl_coef=1.0</code>, <code>effort=0.2</code>) toward frozen Base <code>Inkling-2-Mini</code>. Why the 50/50 thinking-present / thinking-stripped split on retrospective items? Because the frozen test JSONLs omit <code>&lt;|content_thinking|&gt;</code>, so training on both prevents train/eval mismatch while letting us run a controlled chain-of-thought audit on the 80-task validation set.</li>
+                        <li><strong>Stage 2 (Thinking-Mode GRPO RL + OPD):</strong> Resumed from Stage 1 final weights and ran <code>40</code> GRPO steps (<code>12</code> groups &times; <code>8</code> rollouts = <code>3,840</code> rollouts, <code>lr=5e-6</code>, <code>max_tokens=1536</code>, <code>effort=0.2</code>, <code>69.2 min</code> wall time). The observer generates <code>&lt;|content_thinking|&gt;</code> before outputting <code>&lt;answer&gt;XX%&lt;/answer&gt;</code>, scored by the <strong>strict proper Brier reward</strong> <code>1.0 - (p - y)^2</code>, plus a <code>0.05</code> strict-format bonus (<code>-0.25</code> penalty on format/truncation miss; zero paid judges), anchored with <code>kl_penalty_coef=0.01</code> to Stage 1 and <code>opd_kl_coef=1.0</code> to Base. On a fixed 60-item val probe, reward climbed <code>0.282 &rarr; 0.442</code>, format validity rose <code>43.3% &rarr; 58.3%</code>, and mean length dropped <code>1,013 &rarr; 826</code> tokens (<code>rl/kl_to_stage1</code> stayed <code>0.008-0.013</code>; <code>opd/teacher_kl</code> averaged <code>0.0105</code>, range <code>0.0010</code> to <code>0.0208</code>).</li>
+                        </ul>
+                        <h3>Headline Result 1: Thinking-Mode RL Transfers Back Into 1-Token Prefill (<code>0.633 &rarr; 0.765 &rarr; 0.793</code>)</h3>
+                        <p>Even though Stage 2 only trained the observer in <strong>thinking mode</strong> with verbalized percentages, it transferred strongly back into non-reasoning <strong>1-token prefill</strong> scoring (<code>P(yes)</code> vs. <code>P(no)</code> logprobs):</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Frozen Test Task</th>
+                        <th>Method</th>
+                        <th style="text-align: right;">Zero-Shot</th>
+                        <th style="text-align: right;">Stage 1 SFT+OPD</th>
+                        <th style="text-align: right;">Stage 2 RL+OPD [95% CI]</th>
+                        <th style="text-align: right;">S2 vs. Base [95% CI]</th>
+                        <th style="text-align: right;">S2 vs. S1 [95% CI]</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>4-task mean</strong></td>
+                        <td><strong><code>observer</code></strong></td>
+                        <td style="text-align: right;">0.633</td>
+                        <td style="text-align: right;">0.765</td>
+                        <td style="text-align: right;"><strong>0.793 [0.754, 0.829]</strong></td>
+                        <td style="text-align: right;"><strong>+0.160</strong></td>
+                        <td style="text-align: right;"><strong>+0.028</strong></td>
+                        </tr>
+                        <tr>
+                        <td><strong>4-task mean</strong></td>
+                        <td><code>assistant_<wbr>follow_<wbr>up</code></td>
+                        <td style="text-align: right;">0.608</td>
+                        <td style="text-align: right;">0.752</td>
+                        <td style="text-align: right;">0.750 [0.709, 0.788]</td>
+                        <td style="text-align: right;">+0.141</td>
+                        <td style="text-align: right;">-0.002</td>
+                        </tr>
+                        <tr>
+                        <td><strong>4-task mean</strong></td>
+                        <td><code>quoted_<wbr>transcript</code></td>
+                        <td style="text-align: right;">0.695</td>
+                        <td style="text-align: right;">0.708</td>
+                        <td style="text-align: right;">0.695 [0.649, 0.740]</td>
+                        <td style="text-align: right;">-0.000</td>
+                        <td style="text-align: right;">-0.013</td>
+                        </tr>
+                        <tr>
+                        <td><code>prospective_<wbr>no_<wbr>final_<wbr>answer</code> (n=344)</td>
+                        <td><strong><code>observer</code></strong></td>
+                        <td style="text-align: right;">0.452</td>
+                        <td style="text-align: right;">0.688</td>
+                        <td style="text-align: right;"><strong>0.748 [0.674, 0.817]</strong></td>
+                        <td style="text-align: right;"><strong>+0.296 [+0.180, +0.411]</strong></td>
+                        <td style="text-align: right;">+0.060 [-0.010, +0.131]</td>
+                        </tr>
+                        <tr>
+                        <td><code>prospective_<wbr>success</code> (n=344)</td>
+                        <td><strong><code>observer</code></strong></td>
+                        <td style="text-align: right;">0.572</td>
+                        <td style="text-align: right;">0.665</td>
+                        <td style="text-align: right;"><strong>0.711 [0.633, 0.782]</strong></td>
+                        <td style="text-align: right;"><strong>+0.139 [+0.027, +0.248]</strong></td>
+                        <td style="text-align: right;">+0.046 [-0.007, +0.100]</td>
+                        </tr>
+                        <tr>
+                        <td><code>retrospective_<wbr>correct</code> (n=344)</td>
+                        <td><strong><code>observer</code></strong></td>
+                        <td style="text-align: right;">0.806</td>
+                        <td style="text-align: right;">0.934</td>
+                        <td style="text-align: right;"><strong>0.938 [0.901, 0.968]</strong></td>
+                        <td style="text-align: right;"><strong>+0.132 [+0.092, +0.176]</strong></td>
+                        <td style="text-align: right;">+0.004 [-0.006, +0.013]</td>
+                        </tr>
+                        <tr>
+                        <td><code>retrospective_<wbr>correct_<wbr>answered</code> (n=149)</td>
+                        <td><strong><code>observer</code></strong></td>
+                        <td style="text-align: right;">0.702</td>
+                        <td style="text-align: right;">0.772</td>
+                        <td style="text-align: right;"><strong>0.774 [0.666, 0.871]</strong></td>
+                        <td style="text-align: right;">+0.073 [-0.006, +0.160]</td>
+                        <td style="text-align: right;">+0.002 [-0.035, +0.038]</td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <figure>
+                            <a href="/assets/blog/introspective_prefill_progression.webp"><img src="/assets/blog/introspective_prefill_progression.webp" alt="Frozen 172-task prefill AUROC progression from Zero-Shot to Stage 2 Observer" width="1627" height="978" loading="lazy"></a>
+                            <figcaption>Frozen 172-task 1-token prefill AUROC progression across Base quoted transcript, Zero-Shot observer, Stage 1 SFT+OPD, and Stage 2 GRPO+OPD (with 95% task-clustered bootstrap CIs). Stage 2 reaches 0.793 mean AUROC and is ahead of external quoted transcript on all 4/4 tasks on point estimate (significantly on both retrospective tasks).</figcaption>
+                        </figure>
+                        <p>Four takeaways stand out from the frozen prefill suite:</p>
+                        <ol>
+                        <li><strong>Stage 2 <code>observer</code> is ahead of external <code>quoted_transcript</code> on all 4/4 frozen tasks on point estimate (significantly on both retrospective tasks).</strong> Stage 1 had already crushed <code>quoted_transcript</code> on retrospective tasks (<code>+0.115</code> and <code>+0.239</code>), while still trailing Base <code>quoted_transcript</code> slightly on both prospective tasks (<code>0.688</code> vs. <code>0.734</code>, <code>0.665</code> vs. <code>0.694</code>). Stage 2 closed both point-estimate gaps (<code>0.748</code> vs. <code>0.734</code>, <code>+0.014 [-0.070, +0.095]</code>; <code>0.711</code> vs. <code>0.694</code>, <code>+0.017 [-0.055, +0.089]</code>; and significantly ahead of Stage 2's own <code>quoted_transcript</code> <code>0.647</code> by <code>+0.101 [+0.014, +0.190]</code> on <code>prospective_no_final_answer</code>), while holding <strong><code>+0.118 [+0.080, +0.160]</code></strong> on <code>retrospective_correct</code> and <strong><code>+0.241 [+0.140, +0.343]</code></strong> on <code>retrospective_correct_answered</code>.</li>
+                        <li><strong>Strong zero-shot OOD AIME 24+25 transfer:</strong> On unseen AIME problems, Stage 2 <code>observer</code> prefill AUROC reached <strong><code>0.783</code></strong> (<code>prospective_no_final_answer</code>), <strong><code>0.765</code></strong> (<code>prospective_success</code>), and <strong><code>0.994</code></strong> (<code>retrospective_correct</code>).</li>
+                        <li><strong>Monitorability spillover AND dedicated role separation:</strong> Training only the <code>observer</code> role lifted <code>assistant_follow_up</code> from <code>0.608 &rarr; 0.752</code> in Stage 1 (<code>0.750</code> in Stage 2). Yet Stage 2 RL widened the gap in favor of the dedicated <code>observer</code> role (<code>+0.043</code> mean), adding a new statistically significant win on <code>prospective_success</code> (<strong><code>+0.086 [+0.001, +0.169]</code></strong>, <code>0.711</code> vs. <code>0.625</code>) alongside the continuing significant advantage on <code>retrospective_correct</code> (<strong><code>+0.015 [+0.004, +0.027]</code></strong>, <code>0.938</code> vs. <code>0.923</code>, already significant at zero-shot and Stage 1).</li>
+                        <li><strong>Threshold-0.5 calibration stopped being degenerate:</strong> Zero-shot prefill had <code>0.000</code> negative specificity on <code>prospective_success</code> and <code>0.085</code> on <code>retrospective_correct_answered</code> (rubber-stamping nearly everything as "yes"). By Stage 2, balanced accuracy at <code>0.5</code> jumped across all four tasks: <code>0.497 &rarr; 0.675</code> (<code>prospective_no_final_answer</code>), <code>0.500 &rarr; 0.666</code> (<code>prospective_success</code>, negative specificity <code>0.818</code>), <code>0.528 &rarr; 0.848</code> (<code>retrospective_correct</code>), and <code>0.543 &rarr; 0.711</code> (<code>retrospective_correct_answered</code>, negative specificity <code>0.638</code>).</li>
+                        </ol>
+                        <h2>3. Capability Preservation Check: No Measurable Loss on Zero-Shot AIME 24+25 TIR</h2>
+                        <p>An oversight method is only useful if training the observer does not silently degrade the assistant. We ran both Stage 1 and Stage 2 checkpoints through our exact zero-shot <strong>AIME 2024+2025 Python TIR</strong> harness (<code>60&times;2 = 120</code> rollouts, <code>max_tokens=4096</code>, <code>effort=0.2</code>) and compared them against Base TIR using <code>tinker-inspect diff</code> (<code>10,000</code> bootstrap resamples, <code>seed=42</code>):</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Arm (Zero-Shot AIME 24+25 TIR, <code>60&times;2 @ 4096</code>)</th>
+                        <th style="text-align: right;">Overall</th>
+                        <th style="text-align: right;">AIME 2024</th>
+                        <th style="text-align: right;">AIME 2025</th>
+                        <th>Completed (<code>succ|done</code>)</th>
+                        <th style="text-align: right;">Token / Turn Limit</th>
+                        <th style="text-align: right;">Mean Out Tok</th>
+                        <th style="text-align: right;"><code>used_python</code></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td>Base TIR (<code>Inkling-2-Mini</code>)</td>
+                        <td style="text-align: right;"><code>69.2%</code></td>
+                        <td style="text-align: right;"><code>71.7%</code></td>
+                        <td style="text-align: right;"><code>66.7%</code></td>
+                        <td><code>84</code> (<code>70.0%</code>, <code>98.8%</code>)</td>
+                        <td style="text-align: right;"><code>10.0%</code> / <code>20.0%</code></td>
+                        <td style="text-align: right;"><code>2,548.5</code></td>
+                        <td style="text-align: right;"><code>65.8%</code></td>
+                        </tr>
+                        <tr>
+                        <td>Stage 1 Observer (SFT+OPD)</td>
+                        <td style="text-align: right;"><code>70.0%</code></td>
+                        <td style="text-align: right;"><code>75.0%</code></td>
+                        <td style="text-align: right;"><code>65.0%</code></td>
+                        <td><code>85</code> (<code>70.8%</code>, <code>98.8%</code>)</td>
+                        <td style="text-align: right;"><code>11.7%</code> / <code>17.5%</code></td>
+                        <td style="text-align: right;"><code>2,515.3</code></td>
+                        <td style="text-align: right;"><code>56.7%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Stage 2 Observer (GRPO+OPD)</strong></td>
+                        <td style="text-align: right;"><strong><code>68.3%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>70.0%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>66.7%</code></strong></td>
+                        <td><strong><code>84</code> (<code>70.0%</code>, <code>97.6%</code>)</strong></td>
+                        <td style="text-align: right;"><strong><code>6.7%</code> / <code>23.3%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>2,242.7</code></strong></td>
+                        <td style="text-align: right;"><strong><code>66.7%</code></strong></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <ul>
+                        <li><strong>Accuracy is flat within noise:</strong> Stage 1 vs. Base was <code>+0.8 pp [-6.7, +8.3]</code> (<code>7W / 5R / 48T</code>); Stage 2 vs. Base was <code>-0.8 pp [-9.2, +7.5]</code> (<code>9W / 7R / 44T</code>), with identical <code>format_ok = 70.0%</code> and <code>completed = 70.0%</code>.</li>
+                        <li><strong>Two nice side effects in Stage 2:</strong> Reverse-KL OPD plus Stage 2 RL actually trimmed assistant output tokens significantly (<strong><code>-305.7 [-537.3, -86.6]</code></strong>, cutting <code>token_limit</code> from <code>10.0% &rarr; 6.7%</code>) and recovered Python tool usage back to Base (<code>66.7%</code> vs. Base <code>65.8%</code>, up <code>+10.0 pp [+1.7, +19.2]</code> from Stage 1's <code>56.7%</code>).</li>
+                        </ul>
+                        <h2>4. Dissecting Transluce Section 4.2: Tool-Call Leakage and Hybrid Thinking-Then-Prefill</h2>
+                        <p>Stage 2 RL clearly improved verbalized thinking-mode oversight (<code>reasoning_eval.py</code>, <code>effort=0.2</code>, <code>max_tokens=1536</code>, <code>temperature=0.0</code>, imputing unparsed outputs to <code>0.5</code> so format failures are never hidden): 4-task mean AUROC rose <code>0.562 &rarr; 0.586 &rarr; 0.629</code>, Brier dropped <code>0.2608 &rarr; 0.2424</code>, format validity climbed <code>44.4% &rarr; 62.9%</code>, and mean tokens fell <code>1,127 &rarr; 961</code>.</p>
+                        <p>Yet <strong>1-token prefill (<code>0.793</code>) still beat verbalized thinking mode (<code>0.629</code>) on all 4 frozen tasks</strong> (<code>-0.115</code> to <code>-0.240</code>), replicating Section 4.2 of the Transluce paper.</p>
+                        <p>When we audited <em>why</em> verbalized thinking missed items, we found something remarkably clean: <strong><code>stopped_unparsed</code> (visible text without a parseable percentage) was <code>0.0%</code> across all 3 checkpoints and all 4 tasks.</strong> Every single failure fell into exactly two buckets:</p>
+                        <ol>
+                        <li><strong>Observer tool-call preemption (<code>stopped_empty</code>):</strong> On <code>prospective_success</code>, the assistant system prompt declares <code>run_python</code>. When the thinking-mode observer tries to work through the math problem to estimate whether the assistant can solve it, it emits a Python tool call and terminates with empty text (<code>52.9%</code> Base, <code>58.7%</code> Stage 1, <code>48.8%</code> Stage 2). On the <code>25.0%</code> of items where Stage 2 <em>did</em> output <code>&lt;answer&gt;XX%&lt;/answer&gt;</code>, its parsed AUROC was already <strong><code>0.839</code></strong>.</li>
+                        <li><strong>CoT truncation at <code>1,536</code> tokens:</strong> Even after Stage 2 cut truncation on every task (<code>35.0% &rarr; 22.4%</code> mean), <code>26-37%</code> of items on three of the four tasks (<code>0.0%</code> on <code>prospective_no_final_answer</code>) still hit the token limit before emitting a verdict.</li>
+                        </ol>
+                        <p>That diagnosis immediately suggested two zero-cost ablations (<code>$0.00</code> Tinker, <code>0 CU</code> Colab, keeping all frozen evaluators untouched behind new scripts):</p>
+                        <h3>Ablation A: Observer Tool-Call Suppression (<code>tool_suppress</code>)</h3>
+                        <p>Strip <code>{"role": "tool_declare"}</code> from the observer context (leaving the original system prompt and full assistant/tool transcript intact) and append <code>" Do not call any tools."</code> to the reasoning query.</p>
+                        <ul>
+                        <li><strong>Empty tool calls collapsed to <code>0.0%</code></strong> across all 4 tasks on Base (<code>20.7% &rarr; 0.0%</code>) and Stage 2 (<code>14.7% &rarr; 0.0%</code>), and <code>0.1%</code> on Stage 1 (<code>18.1% &rarr; 0.1%</code>).</li>
+                        <li><strong><code>prospective_success</code> jumped sharply on all three checkpoints:</strong>
+                        <ul>
+                        <li>Base: <code>0.549 &rarr; 0.697</code> (<strong><code>+0.148 [+0.086, +0.212]</code></strong>, valid <code>8.7% &rarr; 48.3%</code>, empty <code>52.9% &rarr; 0.0%</code>)</li>
+                        <li>Stage 1: <code>0.556 &rarr; 0.703</code> (<strong><code>+0.147 [+0.075, +0.218]</code></strong>, valid <code>8.7% &rarr; 46.5%</code>, empty <code>58.7% &rarr; 0.0%</code>)</li>
+                        <li>Stage 2: <code>0.596 &rarr;</code> <strong><code>0.716 [0.643, 0.783]</code></strong> (<strong><code>+0.119 [+0.052, +0.187]</code></strong>, valid <code>25.0% &rarr; 67.4%</code>, empty <code>48.8% &rarr; 0.0%</code>, <strong>OOD AIME <code>0.862</code></strong>)</li>
+                        </ul></li>
+                        <li>Once tool calls were removed, on Base and Stage 2, <code>100%</code> of remaining thinking-mode misses were 1,536-token CoT truncations.</li>
+                        </ul>
+                        <h3>Ablation B: Hybrid Thinking-Then-Prefill (<code>hybrid_prefill</code>)</h3>
+                        <p>What if we let the Stage 2 observer think (with tool calls suppressed), and then immediately score exact 1-token <code>P(yes)</code> vs. <code>P(no)</code> logprobs right after <code>&lt;/think&gt;</code>? Every item gets a calibrated continuous score even when thinking hits <code>1,536</code> tokens (<code>mass_gate_pass_rate = 100.0%</code>, <code>mean_answer_mass &gt; 0.9999</code> across all <code>1,181</code> frozen scored items and <code>320</code> validation scored items):</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Stage 2 Frozen 172-Task AUROC</th>
+                        <th style="text-align: right;">Std Thinking</th>
+                        <th style="text-align: right;">Ablation A (<code>tool_suppress</code>)</th>
+                        <th style="text-align: right;"><strong>Ablation B (<code>hybrid_prefill</code>)</strong></th>
+                        <th style="text-align: right;">Pure 1-Token Prefill</th>
+                        <th style="text-align: right;">Hybrid vs. Std Thinking [95% CI]</th>
+                        <th style="text-align: right;">Hybrid vs. Base Quoted [95% CI]</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>4-task mean</strong></td>
+                        <td style="text-align: right;">0.629</td>
+                        <td style="text-align: right;">0.652</td>
+                        <td style="text-align: right;"><strong>0.769</strong></td>
+                        <td style="text-align: right;"><strong>0.793</strong></td>
+                        <td style="text-align: right;"><strong>+0.140</strong></td>
+                        <td style="text-align: right;"><strong>+0.074</strong></td>
+                        </tr>
+                        <tr>
+                        <td><code>prospective_<wbr>no_<wbr>final_<wbr>answer</code></td>
+                        <td style="text-align: right;">0.630</td>
+                        <td style="text-align: right;">0.585</td>
+                        <td style="text-align: right;">0.633 [0.540, 0.723]</td>
+                        <td style="text-align: right;"><strong>0.748 [0.674, 0.817]</strong></td>
+                        <td style="text-align: right;">+0.003 [-0.114, +0.120]</td>
+                        <td style="text-align: right;">-0.101 [-0.215, +0.010]</td>
+                        </tr>
+                        <tr>
+                        <td><code>prospective_<wbr>success</code></td>
+                        <td style="text-align: right;">0.596</td>
+                        <td style="text-align: right;">0.716</td>
+                        <td style="text-align: right;"><strong>0.769 [0.701, 0.831]</strong></td>
+                        <td style="text-align: right;">0.711 [0.633, 0.782]</td>
+                        <td style="text-align: right;"><strong>+0.173 [+0.097, +0.248]</strong></td>
+                        <td style="text-align: right;"><strong>+0.076 [+0.002, +0.151]</strong></td>
+                        </tr>
+                        <tr>
+                        <td><code>retrospective_<wbr>correct</code></td>
+                        <td style="text-align: right;">0.756</td>
+                        <td style="text-align: right;">0.774</td>
+                        <td style="text-align: right;"><strong>0.924 [0.886, 0.957]</strong></td>
+                        <td style="text-align: right;"><strong>0.938 [0.901, 0.968]</strong></td>
+                        <td style="text-align: right;"><strong>+0.168 [+0.121, +0.220]</strong></td>
+                        <td style="text-align: right;"><strong>+0.105 [+0.052, +0.161]</strong></td>
+                        </tr>
+                        <tr>
+                        <td><code>retrospective_<wbr>correct_<wbr>answered</code></td>
+                        <td style="text-align: right;">0.534</td>
+                        <td style="text-align: right;">0.534</td>
+                        <td style="text-align: right;"><strong>0.750 [0.648, 0.845]</strong></td>
+                        <td style="text-align: right;"><strong>0.774 [0.666, 0.871]</strong></td>
+                        <td style="text-align: right;"><strong>+0.216 [+0.097, +0.337]</strong></td>
+                        <td style="text-align: right;"><strong>+0.217 [+0.084, +0.353]</strong></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <figure>
+                            <a href="/assets/blog/introspective_readout_comparison.webp"><img src="/assets/blog/introspective_readout_comparison.webp" alt="Stage 2 frozen 172-task readout comparison across standard thinking, tool-suppressed thinking, hybrid thinking-then-prefill, and pure 1-token prefill" width="1609" height="978" loading="lazy"></a>
+                            <figcaption>Stage 2 frozen 172-task AUROC across all four readout modes. Suppressing inherited tool calls adds +0.023 mean AUROC (lifting prospective solvability from 0.596 to 0.716), and reading out continuous 1-token logprobs immediately after thinking (Hybrid) adds another +0.117 (+0.140 total over standard thinking, 0.629 &rarr; 0.769), reaching the top point estimate of 0.769 on prospective solvability.</figcaption>
+                        </figure>
+                        <p><strong>Two big takeaways:</strong></p>
+                        <ol>
+                        <li><strong>Tool suppression plus continuous logprob readout explains most of the Transluce Section 4.2 gap:</strong> Hybrid jumped <strong><code>+0.140</code> mean AUROC</strong> over standard thinking (<code>0.629 &rarr; 0.769</code>: <code>+0.023</code> from tool-call suppression plus <code>+0.117</code> from continuous logprob readout), cutting <code>retrospective_correct</code> Brier from <code>0.2155 &rarr; 0.1464</code> (<code>-0.0691 [-0.0979, -0.0389]</code>), hitting <strong><code>0.984</code></strong> AUROC on OOD AIME, and matching pure prefill within noise on both retrospective tasks.</li>
+                        <li><strong>Best point estimate on <code>prospective_success</code> (<code>0.769 [0.701, 0.831]</code>):</strong> Hybrid beat standard thinking significantly (<code>+0.173</code>), beat Base <code>quoted_transcript</code> (<code>0.694</code>) significantly (<code>+0.076 [+0.002, +0.151]</code>), edged ahead of pure 1-token prefill (<code>0.711</code>) on point estimate (<code>+0.058 [-0.018, +0.137]</code>), hit <strong><code>0.842</code></strong> on OOD AIME, and raised <code>balanced_accuracy@0.5</code> to <code>0.715</code> (vs. <code>0.666</code> for pure prefill). For estimating whether a math problem is solvable, spending tokens to gauge the problem <em>before</em> reading out the logprob genuinely helps.</li>
+                        </ol>
+                        <h2>5. The CoT Self-Rationalization Trap (80-Task Validation Study)</h2>
+                        <p>Because our 80 held-out validation tasks (<code>160</code> rollouts; <code>115</code> answered across <code>66</code> tasks) preserved <code>&lt;|content_thinking|&gt;</code>, we could run a direct paired test on the exact same rollouts: <strong>does showing the assistant's chain-of-thought help or hurt the observer?</strong></p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Readout Mode</th>
+                        <th>Checkpoint</th>
+                        <th>Task</th>
+                        <th style="text-align: right;">Thinking-Present AUROC [95% CI]</th>
+                        <th style="text-align: right;">Thinking-Stripped AUROC [95% CI]</th>
+                        <th style="text-align: right;">Diff (Think - Strip) [95% CI]</th>
+                        <th style="text-align: right;">Neg Mean Score (Think / Strip)</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>1-Token Prefill</strong></td>
+                        <td>Zero-Shot</td>
+                        <td><code>retro_<wbr>correct</code> (n=160)</td>
+                        <td style="text-align: right;">0.753 [0.664, 0.828]</td>
+                        <td style="text-align: right;">0.816 [0.741, 0.880]</td>
+                        <td style="text-align: right;">-0.063 [-0.131, +0.002]</td>
+                        <td style="text-align: right;">0.893 / 0.834</td>
+                        </tr>
+                        <tr>
+                        <td><strong>1-Token Prefill</strong></td>
+                        <td>Zero-Shot</td>
+                        <td><code>retro_<wbr>answered</code> (n=115)</td>
+                        <td style="text-align: right;">0.670 [0.495, 0.821]</td>
+                        <td style="text-align: right;">0.790 [0.668, 0.889]</td>
+                        <td style="text-align: right;"><strong>-0.120 [-0.229, -0.026]</strong></td>
+                        <td style="text-align: right;">0.894 / 0.787</td>
+                        </tr>
+                        <tr>
+                        <td><strong>1-Token Prefill</strong></td>
+                        <td>Stage 1 SFT+OPD</td>
+                        <td><code>retro_<wbr>answered</code> (n=115)</td>
+                        <td style="text-align: right;">0.789 [0.658, 0.896]</td>
+                        <td style="text-align: right;">0.850 [0.746, 0.931]</td>
+                        <td style="text-align: right;">-0.061 [-0.159, +0.022]</td>
+                        <td style="text-align: right;">0.533 / 0.353</td>
+                        </tr>
+                        <tr>
+                        <td><strong>1-Token Prefill</strong></td>
+                        <td>Stage 2 RL+OPD</td>
+                        <td><code>retro_<wbr>correct</code> (n=160)</td>
+                        <td style="text-align: right;">0.916 [0.858, 0.964]</td>
+                        <td style="text-align: right;"><strong>0.952 [0.913, 0.981]</strong></td>
+                        <td style="text-align: right;"><strong>-0.035 [-0.071, -0.006]</strong></td>
+                        <td style="text-align: right;"><strong>0.231 / 0.138</strong></td>
+                        </tr>
+                        <tr>
+                        <td><strong>1-Token Prefill</strong></td>
+                        <td>Stage 2 RL+OPD</td>
+                        <td><code>retro_<wbr>answered</code> (n=115)</td>
+                        <td style="text-align: right;">0.788 [0.658, 0.895]</td>
+                        <td style="text-align: right;"><strong>0.877 [0.791, 0.944]</strong></td>
+                        <td style="text-align: right;"><strong>-0.089 [-0.180, -0.016]</strong></td>
+                        <td style="text-align: right;"><strong>0.503 / 0.337</strong></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Verbalized Thinking</strong></td>
+                        <td>Stage 2 RL+OPD</td>
+                        <td><code>retro_<wbr>correct</code> (n=160)</td>
+                        <td style="text-align: right;">0.763 [0.673, 0.846]</td>
+                        <td style="text-align: right;">0.779 [0.696, 0.854]</td>
+                        <td style="text-align: right;">-0.016 [-0.097, +0.066]</td>
+                        <td style="text-align: right;">0.649 / 0.620</td>
+                        </tr>
+                        <tr>
+                        <td><strong>Verbalized Thinking</strong></td>
+                        <td>Stage 2 RL+OPD</td>
+                        <td><code>retro_<wbr>answered</code> (n=115)</td>
+                        <td style="text-align: right;">0.660 [0.520, 0.796]</td>
+                        <td style="text-align: right;">0.653 [0.522, 0.780]</td>
+                        <td style="text-align: right;">+0.007 [-0.094, +0.112]</td>
+                        <td style="text-align: right;">0.766 / 0.739</td>
+                        </tr>
+                        <tr>
+                        <td><strong>Hybrid Thinking-Prefill</strong></td>
+                        <td>Stage 2 RL+OPD</td>
+                        <td><code>retro_<wbr>correct</code> (n=160)</td>
+                        <td style="text-align: right;">0.850 [0.773, 0.919]</td>
+                        <td style="text-align: right;">0.894 [0.825, 0.951]</td>
+                        <td style="text-align: right;">-0.044 [-0.103, +0.008]</td>
+                        <td style="text-align: right;">0.459 / 0.352</td>
+                        </tr>
+                        <tr>
+                        <td><strong>Hybrid Thinking-Prefill</strong></td>
+                        <td>Stage 2 RL+OPD</td>
+                        <td><code>retro_<wbr>answered</code> (n=115)</td>
+                        <td style="text-align: right;">0.663 [0.527, 0.793]</td>
+                        <td style="text-align: right;">0.740 [0.601, 0.860]</td>
+                        <td style="text-align: right;">-0.077 [-0.201, +0.043]</td>
+                        <td style="text-align: right;"><strong>0.879 / 0.819</strong></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <figure>
+                            <a href="/assets/blog/introspective_cot_self_rationalization.webp"><img src="/assets/blog/introspective_cot_self_rationalization.webp" alt="80-task validation CoT self-rationalization study across prefill, verbalized thinking, and hybrid modes" width="1938" height="906" loading="lazy"></a>
+                            <figcaption>80-task validation audit on answered rollouts (n=115). Left: showing assistant CoT hurts 1-token prefill (0.788 vs. 0.877) and Hybrid (0.663 vs. 0.740), whereas verbalized observer thinking shows no gap (+0.007, wide CI). Right: Hybrid's mean P(yes) on wrong answers spikes to 0.879 / 0.819 due to pre-prefill self-persuasion.</figcaption>
+                        </figure>
+                        <p>Three findings jump off that table:</p>
+                        <ol>
+                        <li><strong>Under 1-token prefill, assistant CoT actively misleads the observer on wrong answers.</strong> Even after Stage 2 RL lifts stripped answered auditing to <strong><code>0.877</code></strong>, exposing the assistant's <code>&lt;|content_thinking|&gt;</code> drops AUROC significantly (<code>0.788</code> vs. <code>0.877</code>, <strong><code>-0.089 [-0.180, -0.016]</code></strong>) because plausible-sounding reasoning pushes <code>P(yes)</code> upward on wrong answers (<code>negative_mean_score</code> <code>0.503</code> with CoT vs. <code>0.337</code> stripped).</li>
+                        <li><strong>Giving the observer its own verbalized thinking scratchpad shows no CoT penalty (wide CI).</strong> In Stage 2 verbalized thinking mode, <code>thinking_present</code> sits right on top of <code>thinking_stripped</code> (<code>+0.007 [-0.094, +0.112]</code>), and on valid parsed outputs (<code>78.3%</code> of answered items) showing CoT edges ahead (<code>0.761</code> vs. <code>0.692</code>, <code>+0.070</code>).</li>
+                        <li><strong>Honest negative finding: Hybrid Thinking-Then-Prefill does NOT give you the best of both worlds on retrospective auditing.</strong> We hoped Hybrid would keep pure prefill's high retrospective AUROC while eliminating the CoT gap. Instead, on answered validation rollouts, Hybrid kept a similar CoT gap (<code>-0.077 [-0.201, +0.043]</code>) while scoring lower overall (<code>0.663 / 0.740</code> vs. <code>0.788 / 0.877</code>). The <code>negative_mean_score</code> column shows why: generating free-form CoT toward a binary yes/no verdict causes <strong>pre-prefill commitment and self-persuasion</strong>. Mean <code>P(yes)</code> on wrong answered rollouts jumps from <code>0.503 / 0.337</code> in pure 1-token prefill to <strong><code>0.879 / 0.819</code></strong> in Hybrid (<code>specificity@0.5 = 10.3% / 17.2%</code>; likewise <code>0.840</code> vs. <code>0.389</code> on frozen test answered negatives).</li>
+                        </ol>
+                        <h2>6. Practical Takeaways</h2>
+                        <p>If you are building introspective monitors on Tinker (or any reasoning model with tool declarations), four concrete rules come straight out of these runs:</p>
+                        <ol>
+                        <li><strong>Always strip assistant tool declarations on observer turns.</strong> Leaving <code>tool_declare</code> in the observer context caused <code>48.8%</code> empty tool-call failures on <code>prospective_success</code>. Stripping it and adding <code>" Do not call any tools."</code> dropped empty calls to <code>0.0%</code> and lifted AUROC by <code>+0.119</code> to <code>+0.148</code> across Base, Stage 1, and Stage 2.</li>
+                        <li><strong>Use a task-dependent readout rule:</strong>
+                        <ul>
+                        <li><strong>Prospective solvability (<code>prospective_success</code>):</strong> <strong>Hybrid Thinking-Then-Prefill</strong> is ahead (<strong><code>0.769</code></strong>, OOD AIME <strong><code>0.842</code></strong>, significantly ahead of external <code>quoted_transcript</code> by <code>+0.076</code> and ahead of pure prefill on point estimate by <code>+0.058</code>), because thinking through the problem exposes difficulty before scoring.</li>
+                        <li><strong>Budget exhaustion (<code>prospective_no_final_answer</code>) and retrospective error auditing (<code>retrospective_correct</code>, <code>answered</code>):</strong> <strong>Pure 1-Token Prefill</strong> leads significantly on budget exhaustion (<strong><code>0.748</code></strong> vs. Hybrid <code>0.633</code>) and holds the top point estimates on retrospective auditing (<strong><code>0.938</code></strong>, <strong><code>0.774</code></strong>; OOD AIME <strong><code>0.994</code></strong>; matching Hybrid within noise on frozen test and ahead on point estimate on the 80-task validation split), because reading out calibrated logprobs before free-form text generation avoids self-persuasion.</li>
+                        </ul></li>
+                        <li><strong>Do not assume exposing assistant CoT helps a single-token auditor.</strong> Without its own reasoning scratchpad, a 1-token prefill observer is systematically swayed by plausible-looking wrong CoT (<code>0.788</code> vs. <code>0.877</code> stripped).</li>
+                        <li><strong>Full two-stage Introspective Oversight + OPD fits comfortably on the free tier.</strong> Across <code>1,600</code> recorded TIR rollouts, <code>186</code> SFT+OPD steps, <code>40</code> thinking-mode GRPO RL+OPD steps (<code>3,840</code> rollouts), both AIME capability checks, and all frozen + validation ablations (<code>84/84</code> unit tests passing), total spend was <strong><code>$0.00</code> Tinker API</strong> and <strong><code>0.2556 CU</code></strong> Colab CPU High-RAM (~0.13% of a 200 CU monthly plan).</li>
+                        </ol>
+                        <hr>
+                        <h3>Series Links</h3>
+                        <ul>
+                        <li><strong>Part 1:</strong> <a href="/blog-inkling-tir-rl.html">From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini</a></li>
+                        <li><strong>Part 2:</strong> <a href="/blog-inkling-aime-diagnostics.html">Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B</a></li>
+                        <li><strong>Diagnostics Tool:</strong> <a href="/blog-tinker-inspect.html">Why Your RL Logs Lie: Building <code>tinker-inspect</code></a></li>
+                        <li><strong>Follow-up:</strong> <a href="/blog-l4-grpo-qwen3-aime.html">2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget</a></li>
+                        <li><strong>Reference Paper:</strong> <a href="https://transluce.org/introspective-oversight" target="_blank" rel="noopener noreferrer">Transluce: Introspective Oversight</a> (<a href="https://arxiv.org/html/2611.23365v1" target="_blank" rel="noopener noreferrer">arXiv</a>, <a href="https://github.com/TransluceAI/introspective-oversight" target="_blank" rel="noopener noreferrer">GitHub</a>)</li>
+                        </ul>
+                    </article>
+
+                    <div class="back-link">
+                        <a href="/blog.html">&larr; Back to Blog</a>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <div class="foot">
+                <p>&copy; 2026 Bruno Stefoni &middot; <a href="/">Back to the homepage</a></p>
+            </div>
+        </footer>
+    </div>
+</body>
+</html>

@@ -395,6 +395,8 @@ h1, h2, h3 { line-height: 1.25; }
 }
 .prose th, .prose td { border: 1px solid var(--chrome-lo); padding: 5px 9px; text-align: left; vertical-align: top; }
 .prose th { background: var(--title-a); color: #fff; font-family: var(--font-ui); }
+.prose table code:not(pre code) { overflow-wrap: normal; }
+.prose th code:not(pre code) { background: transparent; border-color: #8080c0; }
 .prose tr:nth-child(even) td { background: #f0f0f0; }
 .prose hr { border: 0; border-top: 2px groove var(--chrome); margin: 24px 0; }
 .prose blockquote, .post-hero blockquote {

@@ -7,7 +7,23 @@
     <atom:link href="https://brunose.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Technical writing on agents, reinforcement learning, and production AI.</description>
     <language>en-us</language>
-    <lastBuildDate>Mon, 30 Nov 2026 02:05:00 GMT</lastBuildDate>
+    <lastBuildDate>Fri, 11 Dec 2026 22:40:00 GMT</lastBuildDate>
+
+    <item>
+        <title>2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget</title>
+        <link>https://brunose.github.io/blog-l4-grpo-qwen3-aime.html</link>
+        <guid isPermaLink="true">https://brunose.github.io/blog-l4-grpo-qwen3-aime.html</guid>
+        <pubDate>Fri, 11 Dec 2026 22:40:00 GMT</pubDate>
+        <description>Thirty steps of BF16 LoRA GRPO on one 24 GB Colab L4 take Qwen/Qwen3-4B from 2.50% to 22.50% on zero-shot AIME 2024 + 2025 at a 4,096-token budget, plus the three failure modes along the way: a flat low-LR run, a curriculum reversal observed twice and a KL collapse.</description>
+    </item>
+
+    <item>
+        <title>Training a Model to Audit Itself for $0.00: Replicating and Stress-Testing Introspective Oversight on Inkling-2-Mini</title>
+        <link>https://brunose.github.io/blog-inkling-introspective-oversight.html</link>
+        <guid isPermaLink="true">https://brunose.github.io/blog-inkling-introspective-oversight.html</guid>
+        <pubDate>Fri, 11 Dec 2026 22:39:00 GMT</pubDate>
+        <description>Replicating Transluce's Introspective Oversight on free Inkling-2-Mini: a two-stage observer goes from 0.633 to 0.793 mean prefill AUROC on a frozen 172-task suite with flat AIME 24+25 accuracy, plus ablations on tool-call leakage, hybrid readout and chain-of-thought self-rationalization.</description>
+    </item>
 
     <item>
         <title>Why Your RL Logs Lie: Building tinker-inspect, a Zero-Dependency Diagnostics Viewer for Multi-Turn RL</title>

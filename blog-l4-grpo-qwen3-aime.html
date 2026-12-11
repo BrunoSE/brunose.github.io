@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget | Bruno Stefoni</title>
+    <meta name="description" content="Single-GPU BF16 LoRA GRPO on a Colab L4 lifts Qwen/Qwen3-4B from 2.50% to 22.50% on zero-shot AIME 2024+2025 under a 4,096-token budget, with three isolated failure modes: a low-LR null run, a curriculum reversal and a KL collapse.">
+    <meta name="author" content="Bruno Stefoni">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://brunose.github.io/blog-l4-grpo-qwen3-aime.html">
+    <meta property="og:title" content="2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget">
+    <meta property="og:description" content="30 steps of single-L4 LoRA GRPO take Qwen3-4B from 2.50% to 22.50% on zero-shot AIME 24+25 at 4,096 tokens. What worked, and three failure modes: a flat low-LR run, a curriculum reversal observed twice and a KL collapse.">
+    <meta property="og:image" content="https://brunose.github.io/assets/preview.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/assets/retro.css">
+    <link rel="icon" type="image/png" href="/assets/favicon.png">
+    <link rel="alternate" type="application/rss+xml" title="Bruno Stefoni's Blog" href="/feed.xml">
+    <link rel="alternate" type="text/markdown" title="Markdown version of this post" href="/blog-l4-grpo-qwen3-aime.md">
+</head>
+<body>
+    <div class="page">
+        <header class="masthead small">
+            <a href="/" class="wordart">Bruno's Homepage</a>
+        </header>
+
+        <nav class="navbar" aria-label="Main">
+            <a href="/" class="btn98">Home</a>
+            <a href="/blog.html" class="btn98 active">Blog</a>
+            <a href="/chatbot.html" class="btn98">AI Chatbot</a>
+        </nav>
+
+        <main>
+            <section class="win">
+                <div class="win-bar">
+                    <span class="win-title">l4-grpo-qwen3-aime.txt - Notepad</span>
+                    <span class="win-btns" aria-hidden="true"><i>_</i><i>&#9633;</i><i>&times;</i></span>
+                </div>
+                <div class="win-body">
+                    <div class="post-hero">
+                        <div class="post-meta">
+                            <span class="post-date">December 11, 2026</span>
+                            <span class="post-tag">Reinforcement Learning</span>
+                            <span class="post-tag">GRPO</span>
+                            <span class="post-tag">Evaluation</span>
+                            <span class="post-tag">Infrastructure</span>
+                            <a class="post-md" href="/blog-l4-grpo-qwen3-aime.md">View as Markdown</a>
+                        </div>
+                        <h1 class="post-title">2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget</h1>
+                        <p class="post-subtitle">Thirty steps of LoRA GRPO on one 24 GB Colab L4 take Qwen3-4B from 2.50% to 22.50% on zero-shot AIME 2024 + 2025, and three failed runs show which knobs mattered.</p>
+                    </div>
+
+                    <hr class="rule">
+
+                    <article class="prose">
+                        <p><em>Follow-up to <a href="/blog-inkling-aime-diagnostics.html">Part 2: Zero-Shot AIME &amp; Diagnostics</a>, <a href="/blog-tinker-inspect.html">Building <code>tinker-inspect</code></a>, and <a href="/blog-inkling-introspective-oversight.html">Introspective Oversight on Inkling-2-Mini</a>.</em></p>
+                        <p>In Part 2 of this series, we put full-precision BF16 <code>Qwen/Qwen3-4B</code> through our fixed <strong>4,096-token</strong> zero-shot AIME 2024+2025 benchmark (<code>60</code> problems &times; <code>2</code> attempts = <code>120</code> rollouts) on a single Google Colab L4. The result was dramatic:</p>
+                        <ul>
+                        <li>With <strong>thinking enabled</strong>, <code>Qwen3-4B</code> scored <strong><code>2.50%</code></strong> (<code>3/120</code>), not because it failed at math (<code>3/3 = 100.0%</code> when it finished!), but because <strong><code>117/120</code> (<code>97.5%</code>)</strong> slammed into the 4,096-token wall (<code>110</code> still inside <code>&lt;think&gt;</code>).</li>
+                        <li>With <strong>thinking disabled</strong>, completion jumped to <code>75.8%</code>, lifting overall accuracy to <strong><code>20.83%</code></strong> (<code>25/120</code>), at the cost of collapsing conditional precision (<code>success | completed</code>) from <code>100.0%</code> down to <strong><code>27.5%</code></strong>.</li>
+                        </ul>
+                        <p>That left an obvious open challenge: <strong>can pure single-GPU reinforcement learning on one 24 GB Colab L4 train <code>Qwen3-4B</code> to keep its chain-of-thought precision while escaping its 4,096-token truncation cliff, and match Thinking-OFF (<code>20.83%</code>) zero-shot on AIME 24+25?</strong></p>
+                        <p>The short answer is <strong>yes</strong>. Training exclusively on Hendrycks <code>MATH</code> Levels 3-4 (strictly verified 0 exact and 0 near-duplicate overlap against AIME 24/25, Polaris 1/8, and <code>MATH-500</code>), <strong>30 steps of single-L4 BF16 LoRA GRPO</strong> lifted <code>Qwen/Qwen3-4B</code> from <strong><code>2.50%</code> to <code>22.50%</code></strong> on zero-shot AIME 24+25 (<strong><code>+20.00 pp [+10.83, +29.17]</code></strong>, <strong><code>15 Wins / 0 Regressions / 45 Ties</code></strong>, <code>9.0&times;</code> Base, edging past Thinking-OFF on point estimate) while holding <strong><code>84.4%</code> <code>success | completed</code></strong> (3&times; higher than Thinking-OFF's <code>27.5%</code>), and transferred <strong><code>7.0&times;</code></strong> (<code>1.04% &rarr; 7.29%</code>) onto unseen Polaris <code>1/8</code> Olympiad problems.</p>
+                        <p>Just as valuable as the win were the <strong>three failure modes</strong> we hit and isolated along the way: a dead-flat low-LR null run, a <strong>high-truncation curriculum reversal</strong> observed across two separate hard-dataset switches (including one continuous-AdamW control that ruled out KL explosion), and a sharp <strong>KL-collapse cliff</strong> in Steps 39-43.</p>
+                        <h2>1. Making BF16 LoRA GRPO Fit and Fly on One 24 GB L4</h2>
+                        <p>Our first prototype used Hugging Face <code>model.generate()</code> on 4-bit NF4 QLoRA and then BF16 LoRA. Both fit comfortably in VRAM (<code>8.2 GB</code> and <code>12.8 GB</code>), but decode speed crawled at <code>29-46 tok/s</code>, projecting <code>14-23 CU</code> (6-10 hours) for just 30 steps.</p>
+                        <p>Switching rollout generation to <strong>colocated <code>vLLM 0.34.0</code> (<code>sleep(level=1)</code> / <code>wake_up()</code>)</strong> alongside <strong>BF16 LoRA (<code>r=16, alpha=32</code>, all 7 Qwen3 projections)</strong> unlocked a <code>5&times;-8&times;</code> throughput jump (<code>210-275 tok/s</code> per-run mean) on the exact same 24 GB L4 at a rock-steady <strong><code>18.25 GB</code> peak VRAM</strong> across 60 sleep/wake cycles (<code>18.24 GB</code> on the 30-step and 43-step runs).</p>
+                        <p>Four small engineering fixes made multi-hour Colab L4 runs reliable:</p>
+                        <ol>
+                        <li><strong>Freeing vLLM's logical VRAM cap after <code>sleep()</code>:</strong> <code>vLLM</code>'s <code>InprocClient</code> called <code>torch.cuda.set_per_process_memory_fraction(~0.713)</code>, so PyTorch threw OOM during Phase B backward even with <code>13.0-13.4 GiB</code> of physical GPU VRAM freed. Adding <code>torch.cuda.set_per_process_memory_fraction(1.0)</code> right after <code>llm.sleep(level=1)</code> fixed it cleanly.</li>
+                        <li><strong>Std-flooring GRPO advantages (<code>advantage_std_floor = 0.25</code>):</strong> Standard GRPO divides by each group's reward std. When an all-correct group differs by only <code>0.005</code> in a length tiebreaker, naive normalization amplifies noise into <code>±1.7</code> advantages, matching the magnitude of a real right-vs-wrong group. Flooring the denominator at <code>0.25</code> keeps outcome-mixed groups dominant (<code>±1.7</code>) while keeping length signals proportional to real token savings.</li>
+                        <li><strong>Empirical vLLM-vs-HF policy sync logging:</strong> Every step logs mean <code>|log p_vllm - log p_hf_policy|</code>, <code>|log p_vllm - log p_hf_ref|</code>, and <code>non_trunc_eos_rate</code> (which stayed <code>1.0</code> on every step across all runs). Across training, policy diff stayed tight (<code>0.006-0.022</code>) while reference diff trended upward as the policy moved (reaching <code>0.305</code> on Stage 1 and <code>1.173</code> on <code>c=0.50</code>), confirming live LoRA weight sync without guessing.</li>
+                        <li><strong>Colab resilience:</strong> A 30-second remote stdout heartbeat thread eliminated Colab's idle websocket drops across multi-hour runs (4.1 hours on the 60-step run), atomic checkpoint tarballs at <code>--save-every 5</code> plus a dedicated midpoint tarball at <code>steps // 2</code> guaranteed adapter survival, and a rolling 3-step <code>--max-kl</code> circuit-breaker stopped runaway KL automatically before burning credits.</li>
+                        </ol>
+                        <h2>2. Zero-Leakage Data and Reward Design</h2>
+                        <p>We initially tested Polaris as a cold-start training set on Base <code>Qwen3-4B</code>, and hit <strong>100% cold-start starvation</strong>: both smokes truncated every rollout at <code>4,096</code> tokens (<code>12/12</code> on Polaris <code>2/8..5/8</code> and <code>16/16</code> on Polaris <code>7/8</code>), leaving <code>0</code> mixed groups and <code>0.0</code> gradient norm.</p>
+                        <p>Moving to <strong>Hendrycks <code>MATH</code> train Levels 3-4 (<code>math_l3_l4</code>, <code>2,048</code> problems)</strong> broke cold-start starvation immediately (step-1 accuracy of <code>56-69%</code> and <code>31-44%</code> truncation, averaging <code>67.7%</code> / <code>32.3%</code> across Option 1). Before any training step, our dataset loader enforces <strong>strictly 0 exact matches</strong> (whitespace-normalized and alphanumeric-only) <strong>and 0 near-duplicates</strong> (5-word shingle Jaccard <code>&gt;= 0.50</code>) against all four held-out evaluation sets:</p>
+                        <ul>
+                        <li>AIME 2024 (<code>30</code> problems)</li>
+                        <li>AIME 2025 (<code>30</code> problems)</li>
+                        <li>Polaris <code>1/8</code> OOD split (<code>6,956</code> problems)</li>
+                        <li><code>MATH-500</code> (<code>500</code> problems)</li>
+                        </ul>
+                        <p>Our reward function never grades anything inside <code>&lt;think&gt;</code> and strictly gates conciseness on getting the exact rational answer right:</p>
+<pre><code>reward = 1.0 * correct
+       + 0.1 * think_closed_nonempty
+       + 0.1 * valid_boxed_outside_think
+       + c   * correct * (1.0 - output_tokens / 4096)</code></pre>
+                        <p>Because the conciseness term multiplies by <code>correct</code>, a short wrong answer gets <strong><code>0.0</code></strong> conciseness bonus. Every single AIME and Polaris evaluation below reports <strong>outcome-only exact accuracy</strong> (<code>correct == 1.0</code>), never the shaped training reward, with <strong>95% bootstrap CIs (<code>10,000</code> task resamples, <code>seed=42</code>, computed via <code>tinker-inspect diff v0.4.0</code> for all paired deltas)</strong>.</p>
+                        <h2>3. The Full Progression on Zero-Shot AIME 2024+2025</h2>
+                        <p>All thinking-mode arms ran under identical BF16 sampling settings (<code>temperature=0.6</code>, <code>top_p=0.95</code>, <code>max_tokens=4096</code>, <code>reasoning_parser=qwen3</code>, <code>60</code> problems &times; <code>2</code> attempts = <code>120</code> rollouts with <code>0</code> errors on completed rows; Option 1 ended on launcher timeout at <code>116</code> rollouts / <code>58</code> tasks and Stage 1 at <code>119</code> rollouts / <code>60</code> tasks; Base Think-ON and Thinking-OFF ran on <code>vLLM 0.34.0</code> while adapter evaluations ran on <code>vLLM 0.35.0</code>):</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Arm (<code>Qwen/Qwen3-4B</code>, BF16, 4,096 tok)</th>
+                        <th style="text-align: right;">Overall [95% CI]</th>
+                        <th style="text-align: right;">AIME 24 / 25</th>
+                        <th>Completed (<code>succ|done</code>)</th>
+                        <th style="text-align: right;">Mean Out Tok</th>
+                        <th style="text-align: right;">End KL</th>
+                        <th>Paired vs. Base (10k boot)</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td>Base Think-ON</td>
+                        <td style="text-align: right;"><code>2.50% [0.00%, 6.67%]</code> (<code>3/120</code>)</td>
+                        <td style="text-align: right;"><code>0.0%</code> / <code>5.0%</code></td>
+                        <td><code>2.5%</code> (<code>100.0%</code>)</td>
+                        <td style="text-align: right;"><code>4,087</code></td>
+                        <td style="text-align: right;"><code>0.000</code></td>
+                        <td>baseline</td>
+                        </tr>
+                        <tr>
+                        <td>Option 1: <code>math_<wbr>l3_<wbr>l4</code>, <code>lr=2e-5</code>, <code>c=0.10</code> (<code>58</code> tasks)</td>
+                        <td style="text-align: right;"><code>2.59% [0.00%, 6.90%]</code> (<code>3/116</code>)</td>
+                        <td style="text-align: right;"><code>3.3%</code> / <code>1.8%</code></td>
+                        <td><code>2.6%</code> (<code>100.0%</code>)</td>
+                        <td style="text-align: right;"><code>4,084</code></td>
+                        <td style="text-align: right;"><code>0.0006</code></td>
+                        <td><code>+0.00 pp [-3.45, +4.31]</code> (<code>1W/2R/55T</code>)</td>
+                        </tr>
+                        <tr>
+                        <td>Stage 1 S30: <code>math_<wbr>l3_<wbr>l4</code>, <code>lr=1.5e-4</code> const, <code>c=0.25</code>, <code>4&times;4</code></td>
+                        <td style="text-align: right;"><code>14.17% [6.67%, 22.50%]</code> (task-weighted; <code>17/119</code> rollouts)</td>
+                        <td style="text-align: right;"><code>16.7%</code> / <code>11.7%</code></td>
+                        <td><code>16.8%</code> (<code>85.0%</code>)</td>
+                        <td style="text-align: right;"><code>3,872</code></td>
+                        <td style="text-align: right;"><code>0.175</code></td>
+                        <td><strong><code>+11.67 pp [+5.00, +19.17]</code> (<code>10W/0R/50T</code>)</strong></td>
+                        </tr>
+                        <tr>
+                        <td>Curr-60 Mid S30: <code>math_<wbr>l3_<wbr>l4</code>, <code>lr=1.5e-4</code> cos, <code>c=0.25</code>, <code>4&times;4</code></td>
+                        <td style="text-align: right;"><code>13.33% [6.67%, 21.67%]</code> (<code>16/120</code>)</td>
+                        <td style="text-align: right;"><code>13.3%</code> / <code>13.3%</code></td>
+                        <td><code>13.3%</code> (<code>100.0%</code>)</td>
+                        <td style="text-align: right;"><code>3,965</code></td>
+                        <td style="text-align: right;"><code>0.034</code></td>
+                        <td><strong><code>+10.83 pp [+4.17, +18.33]</code> (<code>9W/0R/51T</code>)</strong></td>
+                        </tr>
+                        <tr>
+                        <td>Stage 2 S11: <code>math_<wbr>l5_<wbr>polaris</code> (from S1), <code>kl_<wbr>b=0.02</code></td>
+                        <td style="text-align: right;"><code>5.00% [0.83%, 10.83%]</code> (<code>6/120</code>)</td>
+                        <td style="text-align: right;"><code>6.7%</code> / <code>3.3%</code></td>
+                        <td><code>5.0%</code> (<code>100.0%</code>)</td>
+                        <td style="text-align: right;"><code>4,014</code></td>
+                        <td style="text-align: right;"><code>1.056</code></td>
+                        <td><code>+2.50 pp [-1.67, +8.33]</code> (<code>2W/1R/57T</code>)</td>
+                        </tr>
+                        <tr>
+                        <td>Curr-60 Final S60: <code>+math_<wbr>l4_<wbr>l5</code> (Steps 31-60, cont. AdamW)</td>
+                        <td style="text-align: right;"><code>5.83% [1.67%, 11.67%]</code> (<code>7/120</code>)</td>
+                        <td style="text-align: right;"><code>5.0%</code> / <code>6.7%</code></td>
+                        <td><code>5.8%</code> (<code>100.0%</code>)</td>
+                        <td style="text-align: right;"><code>4,017</code></td>
+                        <td style="text-align: right;"><code>0.362</code></td>
+                        <td><code>+3.33 pp [+0.83, +6.67]</code> (<code>4W/0R/56T</code>)</td>
+                        </tr>
+                        <tr>
+                        <td>Base Thinking-OFF (ref, <code>temp=0.7</code>, <code>top_<wbr>p=0.8</code>)</td>
+                        <td style="text-align: right;"><code>20.83% [12.50%, 30.00%]</code> (<code>25/120</code>)</td>
+                        <td style="text-align: right;"><code>20.0%</code> / <code>21.7%</code></td>
+                        <td><code>75.8%</code> (<code>27.5%</code>)</td>
+                        <td style="text-align: right;"><code>2,512</code></td>
+                        <td style="text-align: right;">n/a</td>
+                        <td>reference</td>
+                        </tr>
+                        <tr>
+                        <td><strong><code>c=0.50</code> Mid S30: <code>math_<wbr>l3_<wbr>l4</code>, <code>lr=1.5e-4</code> cos, <code>c=0.50</code>, <code>4&times;6</code></strong></td>
+                        <td style="text-align: right;"><strong><code>22.50% [13.33%, 33.33%]</code></strong> (<code>27/120</code>)</td>
+                        <td style="text-align: right;"><strong><code>23.3%</code> / <code>21.7%</code></strong></td>
+                        <td><strong><code>26.7%</code> (<code>84.4%</code>)</strong></td>
+                        <td style="text-align: right;"><strong><code>3,695</code></strong></td>
+                        <td style="text-align: right;"><strong><code>0.125</code></strong></td>
+                        <td><strong><code>+20.00 pp [+10.83, +29.17]</code> (<code>15W/0R/45T</code>)</strong></td>
+                        </tr>
+                        <tr>
+                        <td><code>c=0.50</code> Final S43: KL collapse (<code>--max-kl 0.8</code> tripped)</td>
+                        <td style="text-align: right;"><code>1.67% [0.00%, 4.17%]</code> (<code>2/120</code>)</td>
+                        <td style="text-align: right;"><code>1.7%</code> / <code>1.7%</code></td>
+                        <td><code>3.3%</code> (<code>50.0%</code>)</td>
+                        <td style="text-align: right;"><code>4,067</code></td>
+                        <td style="text-align: right;"><code>1.687</code></td>
+                        <td><code>-20.83 pp</code> vs. Mid-30 (<code>1W/16R/43T</code>)</td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <figure>
+                            <a href="/assets/blog/l4_grpo_aime_progression.webp"><img src="/assets/blog/l4_grpo_aime_progression.webp" alt="Zero-shot AIME 2024+2025 progression across all Qwen3-4B single-L4 GRPO arms" width="1886" height="960" loading="lazy"></a>
+                            <figcaption>Zero-shot AIME 24+25 accuracy (with 95% task bootstrap CIs) across all <code>Qwen/Qwen3-4B</code> single-L4 GRPO experiments at a fixed 4,096-token budget. Pure low-truncation <code>math_l3_l4</code> (<code>c=0.50</code>, <code>4&times;6</code>) reaches 22.50% at Step 30 (<code>15W/0R</code>), edging past Thinking-OFF (20.83%) on point estimate while keeping 84.4% conditional accuracy.</figcaption>
+                        </figure>
+                        <p>Three key paired comparisons from <code>c=0.50</code> Mid-30 (<code>22.50%</code>):</p>
+                        <ul>
+                        <li><strong>vs. Base Think-ON (<code>2.50%</code>):</strong> <strong><code>+20.00 pp [+10.83, +29.17]</code></strong>, <strong><code>15 Wins / 0 Regressions / 45 Ties</code></strong> (<code>9.0&times;</code> accuracy, <code>10.7&times;</code> completion rate, <code>-392</code> mean output tokens).</li>
+                        <li><strong>vs. Stage 1 S30 (<code>14.17%</code>):</strong> <strong><code>+8.33 pp [+3.33, +14.17]</code></strong>, <strong><code>9 Wins / 0 Regressions / 51 Ties</code></strong> (statistically significant strict dominance with zero regressions).</li>
+                        <li><strong>vs. Base Thinking-OFF (<code>20.83%</code>):</strong> <strong><code>+1.67 pp [-5.83, +8.33]</code></strong> (<code>6W / 3R / 51T</code>, matching and edging past Thinking-OFF on point estimate), while maintaining <strong>3&times; higher <code>success | completed</code> (<code>84.4%</code> vs. <code>27.5%</code>)</strong>. On AIME, a completed Thinking-ON rollout is right 5 out of 6 times; a completed Thinking-OFF rollout is right just over 1 in 4 times.</li>
+                        </ul>
+                        <h2>4. Three Controlled Lessons From the Failure Modes</h2>
+                        <p>The cleanest part of running controlled ablations on the exact same codebase and <code>seed=42</code> data is seeing <em>why</em> each knob moved the needle.</p>
+                        <h3>Lesson 1: Learning Rate and Advantage Scale Make or Break LoRA GRPO (<code>2.59% &rarr; 14.17%</code>)</h3>
+                        <p>Option 1 (<code>lr=2e-5</code>, <code>kl_beta=0.02</code>, <code>c=0.10</code>) trained cleanly for 30 steps (<code>5.68 CU</code> est) and moved zero-shot AIME by <strong><code>+0.00 pp</code></strong> (<code>2.59%</code>, <code>1W/2R/55T</code>). Why? Under <code>advantage_std_floor=0.25</code>, <code>c=0.10</code> gave shaping-only groups tiny <code>grad_norm ~ 0.0015</code> and pinned KL at <code>0.0006</code>.</p>
+                        <p>Raising <code>lr</code> to <strong><code>1.5e-4</code></strong> (matching standard LoRA RL), loosening <code>kl_beta</code> to <strong><code>0.005</code></strong>, and raising <code>c</code> to <strong><code>0.25</code></strong> on the exact same <code>seed=42</code> prompts compressed <code>math_l3_l4</code> output tokens by <strong><code>-41.7%</code></strong> (<code>3,114 &rarr; 1,816</code> in Steps 21-30), cut training cost from <code>5.68 CU</code> down to <strong><code>4.17 CU</code></strong> because shorter rollouts ran faster, and jumped zero-shot AIME to <strong><code>14.17%</code></strong> (<code>10W/0R</code>). A second independent run with cosine LR (<code>Curr-60 Mid S30</code>) replicated the jump at <strong><code>13.33%</code></strong> (<code>9W/0R</code>, paired diff <code>-0.83 pp [-5.83, +4.17]</code>).</p>
+                        <h3>Lesson 2: Switching to Harder High-Truncation Problems Reverses Compression (Observed Twice)</h3>
+                        <p>After hitting <code>14.17%</code> on <code>math_l3_l4</code>, our intuition was classic curriculum learning: move up to harder competition math (<code>math_l5_polaris</code>, <code>50%</code> MATH Level 5 + <code>50%</code> Polaris <code>4/8..7/8</code>) to push AIME higher.</p>
+                        <p>Instead, <strong>Stage 2 (<code>math_l5_polaris</code>) regressed AIME from <code>14.17%</code> down to <code>5.00%</code></strong> (<code>-9.17 pp [-15.83, -3.33]</code>, <code>0W / 9R / 51T</code>). Inspecting the regressed problems showed it did not forget math (<code>6/6 = 100%</code> when completed); it <strong>un-learned conciseness</strong> (<code>aime24_01</code>: <code>2,596 &rarr; 4,096</code> tok; <code>aime24_12</code>: <code>1,991 &rarr; 4,096</code> tok).</p>
+                        <p>At first we blamed cold-AdamW shock, <code>kl_beta=0.02</code> pulling back toward verbose Base, and <code>kl=1.056</code> (Stage 2 also differed in <code>G=6</code>, <code>lr=4e-5</code>, and warmup, and stopped at Step 11). So we ran a <strong>clean single-trajectory control (<code>Curr-60</code>)</strong>: one continuous AdamW optimizer from scratch, <code>kl_beta=0.005</code>, cosine LR, <code>math_l3_l4</code> for Steps 1-30 &rarr; <code>math_l4_l5</code> for Steps 31-60. The handoff at Step 31 was silky-smooth (<code>kl</code>: <code>0.034 &rarr; 0.039 &rarr; 0.052</code>, finishing at <code>0.362</code>), and training accuracy on <code>math_l4_l5</code> rose <code>58.1% &rarr; 67.5%</code>. <strong>And AIME still regressed significantly from <code>13.33%</code> (Step 30) down to <code>5.83%</code> (Step 60)</strong> (<code>-7.50 pp [-14.17, -1.67]</code>, <code>2W / 9R / 49T</code>, <code>mean_tok</code> rebounding <code>3,965 &rarr; 4,017</code>, <code>100%</code> <code>succ|comp</code>)!</p>
+                        <figure>
+                            <a href="/assets/blog/l4_grpo_curriculum_reversal.webp"><img src="/assets/blog/l4_grpo_curriculum_reversal.webp" alt="Comparison of low-truncation math_l3_l4 wins vs high-truncation curriculum reversals" width="1918" height="1020" loading="lazy"></a>
+                            <figcaption>Across three low-truncation <code>math_l3_l4</code> runs (<code>10.8-21.2%</code> trunc in Steps 21-30), 30 steps of GRPO produced 5.3&times;-9.0&times; AIME jumps, while both switches to harder high-truncation datasets (<code>math_l4_l5</code> at <code>31.9-41.9%</code> trunc and <code>math_l5_polaris</code> at <code>56%</code> mean trunc, per-step <code>16.7-91.7%</code>) re-lengthened AIME <code>&lt;think&gt;</code> chains and reversed the gain.</figcaption>
+                        </figure>
+                        <p><strong>The mechanism is straightforward once you see it:</strong> On <code>math_l3_l4</code> (<code>10.8-21.2%</code> truncation across the higher-LR runs, vs. <code>32.3%</code> in low-LR Option 1), most problems are solvable well below the limit, so outcome reward and accuracy-gated conciseness push in the <strong>same direction</strong>. On harder <code>math_l4_l5</code> (<code>31.9-41.9%</code> trunc; median <code>1,399</code> tokens on correct rollouts, <code>2,375-2,847</code> batch mean including truncations) and <code>math_l5_polaris</code> (<code>56%</code> mean trunc; median <code>2,183</code> tokens on correct rollouts, <code>3,322</code> batch mean including truncations), far more rollouts hit the wall and solving the harder tail takes longer chains. Even though Phase-2 training tokens in <code>Curr-60</code> trended down from <code>2,847 &rarr; 2,375</code> across Steps 31-60, the stronger <code>+1.0</code> outcome reward on long correct chains outweighed the <code>+0.25</code> conciseness bonus on unseen hard problems, pulling AIME eval tokens back up (<code>3,965 &rarr; 4,017</code>) and pushing rollouts back over the 4,096-token cliff.</p>
+                        <p>That diagnosis pointed straight to the winning run: <strong>stay 100% on low-truncation <code>math_l3_l4</code></strong>, increase group size to <code>G=6</code> (<code>24</code> rollouts/step), and raise strictly accuracy-gated conciseness to <code>c=0.50</code>. By Steps 21-30, <code>math_l3_l4</code> averaged <code>1,653</code> tokens at <strong><code>88.8%</code> accuracy</strong> (<code>10.8%</code> trunc; Step 30 itself was <code>75.0%</code>, <code>1,958</code> tokens, <code>25.0%</code> trunc) and the Step-30 midpoint jumped AIME to <strong><code>22.50%</code></strong> (<code>15W/0R</code>).</p>
+                        <h3>Lesson 3: The KL-Collapse Cliff in Steps 39-43</h3>
+                        <p>Even on pure <code>math_l3_l4</code>, pushing past the sweet spot hit a sharp collapse captured inside the exact same run (<code>l4_grpo_math34_60step_4x6_c05_r2</code>):</p>
+                        <ul>
+                        <li><strong>Steps 1-30 (sweet spot):</strong> Across 10-step windows (Steps 1-10 &rarr; Steps 21-30), <code>math_l3_l4</code> mean accuracy rose <code>80.0% &rarr; 88.8%</code>, mean tokens fell <code>2,570 &rarr; 1,653</code>, 10-step mean <code>kl</code> rose smoothly <code>0.0075 &rarr; 0.0970</code> (Step 30: <code>0.1248</code>), and 10-step mean <code>grad_norm</code> stayed <code>0.008-0.018</code> (per-step <code>0.0036-0.0446</code>). Mid-30 hit <strong><code>22.50%</code></strong> on AIME.</li>
+                        <li><strong>Steps 31-38 (early KL warning signs):</strong> Mean tokens stayed low (<code>1,636</code>, even touching <code>100%</code> accuracy at <code>793</code> tokens on Step 38), but <code>kl</code> had already jumped to <code>0.274-0.404</code> on Steps 32-35 (about 3&times; Step 30), with Step 35 dipping to <code>58.3%</code> accuracy and <code>grad_norm=0.154</code>.</li>
+                        <li><strong>Steps 39-43 (collapse):</strong> <code>grad_norm</code> spiked to <strong><code>0.670</code></strong> at Step 39 and <strong><code>0.831</code></strong> at Step 41, driving <code>kl</code> through <code>0.673 &rarr; 1.136 &rarr; 1.687</code> across Steps 41-43 (Steps 31-40 &rarr; Steps 41-43 means: accuracy crashed <code>85.4% &rarr; 56.9%</code>, tokens rebounded <code>1,598 &rarr; 2,424</code>). Our <code>--max-kl 0.8</code> breaker tripped cleanly at Step 43, and evaluating Final-43 confirmed total collapse on AIME (<strong><code>22.50% &rarr; 1.67%</code></strong>, <code>-20.83 pp [-30.83, -11.67]</code>, <code>1W / 16R / 43T</code>).</li>
+                        </ul>
+                        <figure>
+                            <a href="/assets/blog/l4_grpo_kl_cliff.webp"><img src="/assets/blog/l4_grpo_kl_cliff.webp" alt="Training trajectory of c=0.50 math_l3_l4 showing compression to Step 30/38 and the Step 39-43 KL collapse cliff" width="1748" height="1330" loading="lazy"></a>
+                            <figcaption>Training accuracy, mean output tokens, and KL divergence across Steps 1-43 of the <code>c=0.50</code> <code>math_l3_l4</code> run. Step 30 (<code>kl=0.125</code>) delivered 22.50% on AIME; after an initial KL bump in Steps 32-35 and a 793-token Step 38, Step 39-41 gradient spikes drove KL to 1.687 and collapsed Step 43 to 1.67%.</figcaption>
+                        </figure>
+                        <h2>5. OOD Polaris <code>1/8</code> Transfer and Direct Comparison vs. <code>Inkling-2-Mini</code></h2>
+                        <p>To check whether single-L4 compression generalized beyond AIME, we evaluated Base <code>Qwen3-4B</code>, Stage 1 S30, and <code>c=0.50</code> Mid-30 on the <strong>exact same <code>48</code> OOD Polaris <code>1/8</code> Olympiad tasks</strong> (<code>48</code> &times; <code>2</code> = <code>96</code> rollouts @ <code>4,096</code> tokens) from Parts 1 and 2:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Model / Arm (Exact 48 OOD Polaris 1/8 Tasks @ 4,096 tok)</th>
+                        <th style="text-align: right;">Overall [95% CI]</th>
+                        <th>Completed (<code>succ|done</code>)</th>
+                        <th style="text-align: right;">Trunc <code>&lt;think&gt;</code></th>
+                        <th style="text-align: right;">Mean Out Tok</th>
+                        <th>Paired vs. Qwen Base</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><code>Qwen/Qwen3-4B</code> Base Think-ON</td>
+                        <td style="text-align: right;"><code>1.04% [0.00%, 3.12%]</code> (<code>1/96</code>)</td>
+                        <td><code>4.2%</code> (<code>25.0%</code>)</td>
+                        <td style="text-align: right;"><code>95.8%</code></td>
+                        <td style="text-align: right;"><code>4,016</code></td>
+                        <td>baseline</td>
+                        </tr>
+                        <tr>
+                        <td><code>Qwen/Qwen3-4B</code> Stage 1 S30 (<code>c=0.25</code>)</td>
+                        <td style="text-align: right;"><code>6.25% [1.04%, 12.50%]</code> (<code>6/96</code>)</td>
+                        <td><code>17.7%</code> (<code>35.3%</code>)</td>
+                        <td style="text-align: right;"><code>77.1%</code></td>
+                        <td style="text-align: right;"><code>3,776</code></td>
+                        <td><code>+5.21 pp [+0.00, +11.46]</code> (<code>5W/1R</code>)</td>
+                        </tr>
+                        <tr>
+                        <td><strong><code>Qwen/Qwen3-4B</code> <code>c=0.50</code> Mid-30 [Best L4 RL]</strong></td>
+                        <td style="text-align: right;"><strong><code>7.29% [2.08%, 13.54%]</code></strong> (<code>7/96</code>)</td>
+                        <td><strong><code>22.9%</code> (<code>31.8%</code>)</strong></td>
+                        <td style="text-align: right;"><strong><code>74.0%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>3,640</code></strong></td>
+                        <td><strong><code>+6.25 pp [+1.04, +12.50]</code> (<code>6W/1R/41T</code>)</strong></td>
+                        </tr>
+                        <tr>
+                        <td><code>Inkling-2-Mini</code> Base CoT (<code>effort=0.2</code>)</td>
+                        <td style="text-align: right;"><code>25.00%</code> (<code>24/96</code>)</td>
+                        <td><code>56.2%</code> (<code>44.4%</code>)</td>
+                        <td style="text-align: right;"><code>38.5%</code></td>
+                        <td style="text-align: right;"><code>2,855</code></td>
+                        <td>reference</td>
+                        </tr>
+                        <tr>
+                        <td><code>Inkling-2-Mini</code> Base TIR (<code>effort=0.2</code>)</td>
+                        <td style="text-align: right;"><code>30.21%</code> (<code>29/96</code>)</td>
+                        <td><code>56.2%</code> (<code>53.7%</code>)</td>
+                        <td style="text-align: right;"><code>25.0%</code></td>
+                        <td style="text-align: right;"><code>3,103</code></td>
+                        <td>reference</td>
+                        </tr>
+                        <tr>
+                        <td><code>Inkling-2-Mini</code> TIR RL v2 Step-16 (<code>$0.00</code>)</td>
+                        <td style="text-align: right;"><code>50.00%</code> (<code>48/96</code>)</td>
+                        <td><code>82.3%</code> (<code>60.8%</code>)</td>
+                        <td style="text-align: right;"><code>11.5%</code></td>
+                        <td style="text-align: right;"><code>2,568</code></td>
+                        <td>reference</td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p>Two honest takeaways from putting both models on the exact same 48 tasks:</p>
+                        <ol>
+                        <li><strong>Genuine 7.0&times; OOD transfer from Hendrycks <code>MATH</code> L3-L4:</strong> Single-L4 GRPO lifted <code>Qwen3-4B</code> from <code>1.04% &rarr; 7.29%</code> (<code>+6.25 pp [+1.04, +12.50]</code>, <code>6W/1R/41T</code>) and cut thinking truncation from <code>95.8% &rarr; 74.0%</code>, even though it never saw a single Polaris problem during training.</li>
+                        <li><strong>Architecture + effort conditioning + TIR still matter enormously at 4,096 tokens:</strong> Even after a 9&times; AIME jump and 7&times; Polaris jump, a 4B dense model without native effort conditioning or Python TIR still has <code>73-77%</code> of rollouts hitting the 4,096-token limit (<code>88/120</code> on AIME, <code>74/96</code> on Polaris <code>1/8</code>), whereas <code>Inkling-2-Mini</code> (26.4B total / ~3.4-5.4B active Looped MoE with native <code>effort=0.2</code> and Python TIR) reaches <code>50.0%</code> on Polaris <code>1/8</code> (<code>TIR RL v2</code>, which scores <code>76.7%</code> on AIME) and <code>80.8%</code> on AIME 24+25 (<code>TIR RL v1</code>) under the same token cap.</li>
+                        </ol>
+                        <h2>6. Cost Breakdown and Practical Takeaways</h2>
+                        <p>Across this whole project (bring-up smoke tests, 6 L4 training runs covering 3 completed runs, 2 KL-breaker stops at Steps 11 and 43, and 1 Step-3 stall at <code>2.18 CU</code>, plus 10 completed BF16 evaluations on AIME 24+25 and OOD Polaris 1/8), total billed account spend over this period was <strong><code>57.82 CU</code></strong> (<code>196.64 &rarr; 138.82 CU</code>, of which <strong><code>53.16 CU</code></strong> was on the L4 runs themselves and the remainder covered Inkling async v3 and the observer evals from the Introspective Oversight post), leaving <code>138.82 CU</code> of our 200 CU monthly Colab Pro+ plan unused. Reproducing just the winning <strong><code>c=0.50</code> Step-30 run + AIME evaluation</strong> takes <strong><code>~6.9-7.3 CU</code> (~3.0 hours on one L4)</strong>.</p>
+                        <p>If you are running budget-constrained reasoning RL on a single GPU, four rules came directly out of these runs:</p>
+                        <ol>
+                        <li><strong>Colocated <code>vLLM sleep/wake</code> + BF16 LoRA works cleanly on a 24 GB L4</strong> (<code>18.25 GB</code> peak VRAM, <code>210-275 tok/s</code>) once you reset <code>set_per_process_memory_fraction(1.0)</code> after <code>sleep(level=1)</code> and keep a 30-second stdout heartbeat alive.</li>
+                        <li><strong>Check <code>Ended How</code> and <code>kl</code> before scaling steps:</strong> A flat run at <code>kl=0.0006</code> needs more LR/signal, not more steps; a spike past <code>kl &gt; 0.5</code> needs a circuit-breaker and midpoint checkpointing.</li>
+                        <li><strong>Under a tight token cap, low-truncation training data beats hard high-truncation curricula:</strong> Training on <code>math_l3_l4</code> (<code>10.8-21.2%</code> trunc across our higher-LR runs) aligns outcome reward and conciseness; switching to <code>math_l4_l5</code> (<code>31.9-41.9%</code> trunc) or <code>math_l5_polaris</code> (<code>56%</code> mean trunc) re-lengthens AIME <code>&lt;think&gt;</code> chains and reverses zero-shot AIME gains.</li>
+                        <li><strong>Always keep midpoint checkpoints:</strong> In our winning run, Step 30 (<code>kl=0.125</code>) hit <strong><code>22.50%</code></strong> (<code>15W/0R</code>) while Step 43 (<code>kl=1.687</code>) collapsed to <code>1.67%</code>. Saving intermediate checkpoints turned a late-run KL cliff into our best checkpoint and a clean diagnostic boundary.</li>
+                        </ol>
+                        <hr>
+                        <h3>Series Links</h3>
+                        <ul>
+                        <li><strong>Part 1:</strong> <a href="/blog-inkling-tir-rl.html">From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini</a></li>
+                        <li><strong>Part 2:</strong> <a href="/blog-inkling-aime-diagnostics.html">Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B</a></li>
+                        <li><strong>Diagnostics Tool:</strong> <a href="/blog-tinker-inspect.html">Why Your RL Logs Lie: Building <code>tinker-inspect</code></a></li>
+                        <li><strong>Part 3:</strong> <a href="/blog-inkling-introspective-oversight.html">Training a Model to Audit Itself for $0.00: Replicating and Stress-Testing Introspective Oversight on Inkling-2-Mini</a></li>
+                        </ul>
+                    </article>
+
+                    <div class="back-link">
+                        <a href="/blog.html">&larr; Back to Blog</a>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <div class="foot">
+                <p>&copy; 2026 Bruno Stefoni &middot; <a href="/">Back to the homepage</a></p>
+            </div>
+        </footer>
+    </div>
+</body>
+</html>
