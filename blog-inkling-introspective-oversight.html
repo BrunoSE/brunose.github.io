@@ -60,7 +60,7 @@
                         <li><strong>Does OPD actually preserve hard math-solving capability when we re-evaluate the trained observers as normal AIME 24+25 TIR assistants?</strong></li>
                         <li><strong>Why does 1-token prefill still outperform verbalized thinking-mode oversight (Transluce Section 4.2), and what happens when we fix observer tool-call leakage or combine thinking with a 1-token prefill readout?</strong></li>
                         </ol>
-                        <p>Every training run, oversight evaluation, and ablation worked cleanly end-to-end. Along the way we also ran into a surprising mechanistic finding about <strong>chain-of-thought self-rationalization</strong> that changes how you should deploy an introspective monitor depending on the task.</p>
+                        <p>Every training run, oversight evaluation, and ablation worked cleanly end-to-end (code, tests, and reduced results JSONs are open-sourced at <a href="https://github.com/BrunoSE/inkling-introspective-oversight" target="_blank" rel="noopener noreferrer"><code>BrunoSE/inkling-introspective-oversight</code></a>). Along the way we also ran into a surprising mechanistic finding about <strong>chain-of-thought self-rationalization</strong> that changes how you should deploy an introspective monitor depending on the task.</p>
                         <h2>1. Setup: Frozen Benchmarks, Zero Leakage, and 100% Verifiable Labels</h2>
                         <p>To keep the experiment honest, we locked down the evaluation suite <em>before</em> training a single step and never touched its wording, task list, or scoring rules across Stage 1, Stage 2, or the ablations:</p>
                         <ul>
@@ -448,6 +448,7 @@
                         <li><strong>Part 1:</strong> <a href="/blog-inkling-tir-rl.html">From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini</a></li>
                         <li><strong>Part 2:</strong> <a href="/blog-inkling-aime-diagnostics.html">Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B</a></li>
                         <li><strong>Diagnostics Tool:</strong> <a href="/blog-tinker-inspect.html">Why Your RL Logs Lie: Building <code>tinker-inspect</code></a></li>
+                        <li><strong>Code &amp; Results (MIT):</strong> <a href="https://github.com/BrunoSE/inkling-introspective-oversight" target="_blank" rel="noopener noreferrer">BrunoSE/inkling-introspective-oversight</a></li>
                         <li><strong>Follow-up:</strong> <a href="/blog-l4-grpo-qwen3-aime.html">2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget</a></li>
                         <li><strong>Reference Paper:</strong> <a href="https://transluce.org/introspective-oversight" target="_blank" rel="noopener noreferrer">Transluce: Introspective Oversight</a> (<a href="https://arxiv.org/html/2611.23365v1" target="_blank" rel="noopener noreferrer">arXiv</a>, <a href="https://github.com/TransluceAI/introspective-oversight" target="_blank" rel="noopener noreferrer">GitHub</a>)</li>
                         </ul>

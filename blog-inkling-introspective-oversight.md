@@ -19,7 +19,7 @@ We already had a free-tier multi-turn Python Tool-Integrated Reasoning (TIR) set
 2.  **Does OPD actually preserve hard math-solving capability when we re-evaluate the trained observers as normal AIME 24+25 TIR assistants?**
 3.  **Why does 1-token prefill still outperform verbalized thinking-mode oversight (Transluce Section 4.2), and what happens when we fix observer tool-call leakage or combine thinking with a 1-token prefill readout?**
 
-Every training run, oversight evaluation, and ablation worked cleanly end-to-end. Along the way we also ran into a surprising mechanistic finding about **chain-of-thought self-rationalization** that changes how you should deploy an introspective monitor depending on the task.
+Every training run, oversight evaluation, and ablation worked cleanly end-to-end (code, tests, and reduced results JSONs are open-sourced at [`BrunoSE/inkling-introspective-oversight`](https://github.com/BrunoSE/inkling-introspective-oversight)). Along the way we also ran into a surprising mechanistic finding about **chain-of-thought self-rationalization** that changes how you should deploy an introspective monitor depending on the task.
 
 ## 1. Setup: Frozen Benchmarks, Zero Leakage, and 100% Verifiable Labels
 
@@ -173,5 +173,6 @@ If you are building introspective monitors on Tinker (or any reasoning model wit
 - **Part 1:** [From 25.0% to 46.9% on Unseen Olympiad Math for \$0.00 on Free Inkling-2-Mini](https://brunose.github.io/blog-inkling-tir-rl.md)
 - **Part 2:** [Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B](https://brunose.github.io/blog-inkling-aime-diagnostics.md)
 - **Diagnostics Tool:** [Why Your RL Logs Lie: Building `tinker-inspect`](https://brunose.github.io/blog-tinker-inspect.md)
+- **Code & Results (MIT):** [BrunoSE/inkling-introspective-oversight](https://github.com/BrunoSE/inkling-introspective-oversight)
 - **Follow-up:** [2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget](https://brunose.github.io/blog-l4-grpo-qwen3-aime.md)
 - **Reference Paper:** [Transluce: Introspective Oversight](https://transluce.org/introspective-oversight) ([arXiv](https://arxiv.org/html/2611.23365v1), [GitHub](https://github.com/TransluceAI/introspective-oversight))
