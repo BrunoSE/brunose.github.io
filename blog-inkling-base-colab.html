@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Running and Auditing Raw Inkling-2-Mini-Base on One 24 GB Colab L4: What Survived Our Fact-Check | Bruno Stefoni</title>
+    <meta name="description" content="Raw Inkling-2-Mini-Base on one 24 GB Colab L4 with 4-bit QLoRA: the Part 3 oversight suite rerun on the base model, a shortcut audit showing the answered-only score was mostly a format rule, a readout-dependent chain-of-thought gap, and a math-format SFT.">
+    <meta name="author" content="Bruno Stefoni">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://brunose.github.io/blog-inkling-base-colab.html">
+    <meta property="og:title" content="Running and Auditing Raw Inkling-2-Mini-Base on One 24 GB Colab L4: What Survived Our Fact-Check">
+    <meta property="og:description" content="A 26.4B looped MoE loads and QLoRA-trains on one 24 GB L4. The raw base model is ahead zero-shot on one retrospective oversight task, its 0.916 answered-only score is mostly a format-rule shortcut, and its chain-of-thought gap depends on the readout.">
+    <meta property="og:image" content="https://brunose.github.io/assets/preview.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/assets/retro.css">
+    <link rel="icon" type="image/png" href="/assets/favicon.png">
+    <link rel="alternate" type="application/rss+xml" title="Bruno Stefoni's Blog" href="/feed.xml">
+    <link rel="alternate" type="text/markdown" title="Markdown version of this post" href="/blog-inkling-base-colab.md">
+</head>
+<body>
+    <div class="page">
+        <header class="masthead small">
+            <a href="/" class="wordart">Bruno's Homepage</a>
+        </header>
+
+        <nav class="navbar" aria-label="Main">
+            <a href="/" class="btn98">Home</a>
+            <a href="/blog.html" class="btn98 active">Blog</a>
+            <a href="/chatbot.html" class="btn98">AI Chatbot</a>
+        </nav>
+
+        <main>
+            <section class="win">
+                <div class="win-bar">
+                    <span class="win-title">inkling-base-colab.txt - Notepad</span>
+                    <span class="win-btns" aria-hidden="true"><i>_</i><i>&#9633;</i><i>&times;</i></span>
+                </div>
+                <div class="win-body">
+                    <div class="post-hero">
+                        <div class="post-meta">
+                            <span class="post-date">December 13, 2026</span>
+                            <span class="post-tag">Oversight</span>
+                            <span class="post-tag">Evaluation</span>
+                            <span class="post-tag">Fine-Tuning</span>
+                            <span class="post-tag">Infrastructure</span>
+                            <a class="post-md" href="/blog-inkling-base-colab.md">View as Markdown</a>
+                        </div>
+                        <h1 class="post-title">Running and Auditing Raw Inkling-2-Mini-Base on One 24 GB Colab L4: What Survived Our Fact-Check</h1>
+                        <p class="post-subtitle">The Part 3 oversight suite rerun on the raw base model with 4-bit QLoRA, a shortcut audit of the answered-only benchmark, and a short math-format SFT, with the claims that did not hold up under paired checks taken out.</p>
+                    </div>
+
+                    <hr class="rule">
+
+                    <article class="prose">
+                        <p><em>Part 5 of the <code>Inkling-2-Mini</code> and single-L4 RL series (following <a href="/blog-inkling-tir-rl.html">Part 1: OOD Olympiad TIR RL</a>, <a href="/blog-inkling-aime-diagnostics.html">Part 2: Zero-Shot AIME &amp; Diagnostics</a>, <a href="/blog-tinker-inspect.html">Building <code>tinker-inspect</code></a>, <a href="/blog-inkling-introspective-oversight.html">Part 3: Introspective Oversight</a>, and <a href="/blog-l4-grpo-qwen3-aime.html">Part 4: Single-L4 Qwen3-4B GRPO</a>).</em></p>
+                        <p>When Thinking Machines released <a href="https://huggingface.co/thinkingmachines/Inkling-2-Mini-Base" target="_blank" rel="noopener noreferrer"><code>thinkingmachines/Inkling-2-Mini-Base</code></a> (<a href="https://thinkingmachines.ai/news/inkling-2-mini-base/" target="_blank" rel="noopener noreferrer">announcement</a>), an ungated Apache-2.0 <strong>26.4B total / 3.4B active per pass (5.4B across the three loop passes)</strong> looped Mixture-of-Experts base model (<code>inkling2_loop</code>: 24 physical layers looping middle layers 6-17 for 3 passes, 128 routed experts with top-8 routing, 201,024-token vocabulary, and a 23-layer vision encoder), we wanted to test two concrete questions on a <strong>single 24 GB Google Colab L4</strong> (<code>22.03 GiB</code> usable VRAM, <code>52.96 GiB</code> CPU RAM) via Unsloth 4-bit NF4 QLoRA:</p>
+                        <ol>
+                        <li><strong>Oversight and CoT sensitivity on a raw base model (Experiment A):</strong> In <a href="/blog-inkling-introspective-oversight.html">Part 3</a>, post-trained <code>Inkling-2-Mini</code> showed a significant chain-of-thought penalty on answered validation rollouts (<code>n=115</code>, <code>0.670</code> with thinking vs. <code>0.790</code> stripped, <strong><code>-0.120 [-0.229, -0.026]</code></strong>, wrong-answer <code>P(yes)</code> <code>+0.108</code> from <code>0.787</code> to <code>0.894</code>), and Stage 2 RL+OPD kept a <code>-0.089 [-0.180, -0.016]</code> penalty. What happens when we evaluate and QLoRA-train <strong>raw <code>Inkling-2-Mini-Base</code></strong> (no chat template) on the exact same frozen 172-task suite and 80-task validation split?</li>
+                        <li><strong>0-shot structured math SFT from raw Base (Experiment B):</strong> Can short QLoRA SFT on one L4 turn raw <code>Inkling-2-Mini-Base</code> into a 0-shot <code>&lt;think&gt;...&lt;/think&gt;\boxed{...}</code> math solver, and how does it compare against 4-shot raw Base on a zero-overlap 150-problem held-out split (<code>100</code> GSM8K test + <code>50</code> <code>MATH-500</code> Levels 1-3)?</li>
+                        </ol>
+                        <p>Across a bring-up smoke test (<code>0.20 CU</code> settled), Experiment A (<code>5.21 CU</code> settled across four VM sessions: one eval OOM, one lost session, one training OOM after Zero-Shot finished, then the SFT completion run), and Experiment B (<code>3.71 CU</code> settled), total spend was <strong><code>9.12 CU</code></strong> (<code>138.82 &rarr; 129.70 CU</code>; below, GPU/CPU memory figures are reported in <code>GiB</code> and saved adapter sizes in <code>MiB</code>, while Hugging Face repo sizes are decimal <code>GB</code>).</p>
+                        <p>At first glance, Experiment A looked like a dramatic pretraining-vs-post-training split (<code>0.916</code> frozen answered AUROC and a vanished CoT gap after 80 SFT steps). Running strict like-for-like paired checks and a shortcut audit told a <strong>sharper, more honest story</strong>:</p>
+                        <ul>
+                        <li><strong>A 26.4B looped MoE really does run and QLoRA-train on one 24 GB L4</strong>, once you pass <code>logits_to_keep</code> to stop the 201,024-token softcap from allocating multi-GiB FP32 logit buffers and cap sequence length / micro-batch size.</li>
+                        <li><strong>Raw Base is already significantly ahead of Post-Trained Zero-Shot on frozen <code>retrospective_correct</code></strong> (<code>0.878</code> vs. <code>0.806</code>, <code>+0.072 [+0.022, +0.128]</code>), while both are tied near chance zero-shot on prospective prediction (<code>-0.007</code> and <code>-0.050</code>). Beyond zero-shot, comparing 320 Base SFT examples at rank 8 against Part 3's ~11,900 SFT presentations plus 3,840 RL rollouts at rank 32 confounds pretraining with a <code>37&times;</code> observer-training gap, so <strong>the pretraining-vs-post-training causal split remains open at this budget</strong>.</li>
+                        <li><strong>Our <code>0.916</code> frozen answered AUROC was largely a format-rule shortcut:</strong> <code>35/47</code> (<code>74.5%</code>) of frozen answered negatives are non-rational boxed formats (<code>3:1</code>, <code>58^\circ</code>, <code>\%</code>) that the exact-rational grader marks <code>0.0</code>. Base SFT learned to reject those at <strong><code>0.983</code></strong> AUROC (<code>+0.265 [+0.156, +0.387]</code>, <code>P(yes)=0.015</code>), while on the <code>12</code> rational-boxed wrong answers its lift (<code>0.616 &rarr; 0.720</code>, <code>+0.104 [-0.156, +0.315]</code>) is not significant and sits right alongside Part 3 Stage 1 (<code>0.694</code>) and Stage 2 (<code>0.673</code>).</li>
+                        <li><strong>Base's CoT gap is readout-dependent:</strong> On <code>n=115</code> answered validation rollouts, Base Zero-Shot's normalized <code>P(yes) / (P(yes)+P(no))</code> gap (<code>-0.039 [-0.147, +0.070]</code>) is not statistically distinguishable from Post-Trained's <code>-0.120</code> (difference of gaps <code>+0.081 [-0.063, +0.251]</code>), and <strong>ranking by unnormalized <code>P(yes)</code> gives a <code>-0.116 [-0.245, -0.001]</code> gap</strong>, about the size of Post-Trained Zero-Shot's <code>-0.120</code>.</li>
+                        <li><strong>In Experiment B, 4-shot raw <code>Inkling-2-Mini-Base</code> already scores <code>91.33%</code></strong> (<code>92.0%</code> GSM8K, <code>90.0%</code> <code>MATH-500</code> L1-3); 48 steps of 0-shot QLoRA SFT matched its strict format rate (<code>98.7%</code> vs. <code>96.7%</code>) and learned <code>99.3%</code> true EOS stopping, while scoring <code>87.33%</code> (<code>-4.00 pp [-9.33, +1.33]</code>, <code>6W/12R</code>, not significant).</li>
+                        </ul>
+                        <h2>1. Making a 26.4B Looped MoE Fit and Train on One 24 GB Colab L4</h2>
+                        <p>Before allocating a GPU, a 0-CU pre-check confirmed two practical details: as of December 2026, no pre-quantized Unsloth 4-bit repo existed on Hugging Face for <code>Inkling-2-Mini-Base</code> (only the instruct <code>unsloth/Inkling-2-Mini</code> and <code>unsloth/Inkling-2-Mini-unsloth-bnb-4bit</code> repos existed), and Unsloth's PyPI package (<code>2026.12.8</code>) capped <code>transformers&lt;=5.18.0</code>, whereas the <code>inkling2_loop</code> architecture requires <code>transformers==5.24.0</code>. The base checkpoint itself is a single <code>19.53 GB</code> mixed NVFP4 and MXFP8 safetensors file (<code>19.56 GB</code> repo total).</p>
+                        <p>Installing Unsloth's Colab <code>inkling2_loop</code> dependency stack solved the version mismatch in <code>~139-143s</code>:</p>
+<pre><code>pip install -q sentencepiece protobuf &quot;datasets&gt;=4.7.0,&lt;5.0.0&quot; &quot;huggingface_hub&gt;=0.34.0&quot; hf_transfer psutil
+pip install -q --no-deps unsloth_zoo bitsandbytes accelerate peft trl triton unsloth
+unsloth install-kernels
+pip install -q --no-deps --upgrade &quot;torchao&gt;=0.16.0&quot;
+pip install -q transformers==5.24.0
+pip install -q --no-deps trl==1.15.0
+pip install -q --no-deps --force-reinstall \
+  &quot;unsloth_zoo @ git+https://github.com/unslothai/unsloth-zoo&quot; \
+  &quot;unsloth @ git+https://github.com/unslothai/unsloth&quot;</code></pre>
+                        <p>After a 90-second A100 probe timed out before allocation, our launcher fell back immediately to a single <strong>NVIDIA L4</strong> (<code>22.03 GiB</code> VRAM, <code>52.96 GiB</code> CPU RAM, <code>Python 3.13.18</code>, <code>torch 2.14.1+cu130</code>, <code>transformers 5.24.0</code>, <code>peft 0.22.0</code>, <code>bitsandbytes 0.51.0</code>, <code>trl 1.15.0</code>, <code>torchao 0.18.0</code>). The smoke test (<code>smoke_v1</code>, <code>466.6s</code> total VM wall, <strong><code>0.20 CU</code> settled</strong>) passed every gate on the first try:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Stage (<code>smoke_v1</code>, NVIDIA L4)</th>
+                        <th style="text-align: right;">Wall Time</th>
+                        <th style="text-align: right;">Peak / Post GPU VRAM</th>
+                        <th style="text-align: right;">CPU RSS</th>
+                        <th>Result</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td>Package install (Unsloth git + <code>transformers 5.24.0</code>)</td>
+                        <td style="text-align: right;"><code>~142.8s</code></td>
+                        <td style="text-align: right;">n/a</td>
+                        <td style="text-align: right;">n/a</td>
+                        <td>All packages ready</td>
+                        </tr>
+                        <tr>
+                        <td>Load &amp; NVFP4/MXFP8 &rarr; 4-bit NF4 conversion (<code>max_<wbr>seq=2048</code>)</td>
+                        <td style="text-align: right;"><code>104.9s</code></td>
+                        <td style="text-align: right;"><code>15.83 GiB</code> peak / <code>14.77 GiB</code> post (<code>nvidia-smi</code>)</td>
+                        <td style="text-align: right;"><code>20.32 GiB</code> peak / <code>2.40 GiB</code> post</td>
+                        <td>0 OOMs (<code>&gt;32 GiB</code> RAM headroom)</td>
+                        </tr>
+                        <tr>
+                        <td>Raw Base completion sampling (3 prompts, 64 tok, <code>bs=1</code>)</td>
+                        <td style="text-align: right;"><code>23.8-45.8s</code></td>
+                        <td style="text-align: right;"><code>14.89 GiB</code> (<code>nvidia-smi</code>)</td>
+                        <td style="text-align: right;">n/a</td>
+                        <td><code>1.40, 1.67, 2.69 tok/s</code> (mean <code>1.78</code>), all 3 coherent</td>
+                        </tr>
+                        <tr>
+                        <td>QLoRA SFT (<code>r=16, a=32</code>, <code>405.1M</code> params, <code>seq=512</code>, <code>AdamW8bit</code>)</td>
+                        <td style="text-align: right;"><code>48.7s</code> (s1) &rarr; <strong><code>2.38-2.40s/step</code></strong> (s2-3, 1 seq/step)</td>
+                        <td style="text-align: right;"><strong><code>18.24 GiB</code></strong> (<code>nvidia-smi</code>, <code>17.93 GiB</code> alloc)</td>
+                        <td style="text-align: right;"><code>4.23 GiB</code></td>
+                        <td><code>grad_<wbr>norm 0.29-0.55</code>, <code>3.8 GiB</code> VRAM headroom</td>
+                        </tr>
+                        <tr>
+                        <td>Adapter save (<code>adapter_<wbr>model.safetensors</code>)</td>
+                        <td style="text-align: right;"><code>6.4s</code></td>
+                        <td style="text-align: right;"><code>18.24 GiB</code></td>
+                        <td style="text-align: right;"><code>5.75 GiB</code></td>
+                        <td><code>168/168</code> non-zero <code>lora_<wbr>B</code> (<code>1,545.4 MiB</code> FP32 here at <code>r=16</code>; later BF16 saves: <code>772.7 MiB</code> at <code>r=16</code> in Exp B, <code>386.4 MiB</code> at <code>r=8</code> in Exp A)</td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p>Two L4-specific engineering lessons from Experiments A and B stand out for anyone working with <code>inkling2_loop</code> on 24 GB GPUs:</p>
+                        <ol>
+                        <li><strong>Always pass <code>logits_to_keep</code> for the 201,024-token vocabulary.</strong> Our first Experiment A attempt (<code>0.40 CU</code>) OOM'd during Zero-Shot scoring inside <code>Inkling2LoopSoftcap_forward</code> (<code>tanh(logits / 30.0) * 30.0</code>) because calling <code>model(input_ids)</code> materialized <code>[1, ~2,900, 201,024]</code> FP32 logits (<code>2.17 GiB</code> per copy; about <code>5.7 GiB</code> of logits and softcap intermediates were already allocated when another <code>2.17 GiB</code> request failed) only to slice the last token. Passing <code>logits_to_keep=1</code> during 1-token eval (<code>0.8 MiB</code> vs. <code>2.17 GiB</code> per copy) and <code>logits_to_keep=3</code> during 2-token answer+EOS SFT kept eval VRAM to a <strong><code>16.9 GiB</code> peak</strong> (<code>14.8 GiB</code> post-load) across all <code>1,352</code> Zero-Shot items, and <code>18.4 GiB</code> for the SFT eval with the adapter attached. Similarly, in Experiment B we sliced <code>logits_to_keep</code> to only the active <code>Solution:</code> completion positions.</li>
+                        <li><strong>Use left-padded batched decoding (<code>bs=16</code>) for evaluation.</strong> Single-sequence decoding reached only <code>2.69 tok/s</code> in the smoke test (<code>1.40, 1.67, 2.69 tok/s</code>; mean <code>1.78</code>). Batching <code>16</code> left-padded prompts with an early batch-stop criterion lifted throughput roughly <code>4&times;-5&times;</code> to <strong><code>14.31 tok/s</code></strong> (Before) and <strong><code>10.72 tok/s</code></strong> (After), evaluating <code>150</code> problems (<code>max_new_tokens=512</code>) in <code>18.6-22.2</code> minutes at <code>19.2-19.9 GiB</code> VRAM.</li>
+                        </ol>
+                        <h2>2. Experiment A: Oversight and CoT Sensitivity on Raw <code>Inkling-2-Mini-Base</code></h2>
+                        <p>We reused the exact zero-leakage splits from <a href="/blog-inkling-introspective-oversight.html">Part 3</a> (verified <code>0</code> task ID overlap and <code>0</code> alphanumeric prompt SHA-256 overlap across all three partitions):</p>
+                        <ul>
+                        <li><strong>Frozen 172-task test suite (<code>344</code> rollouts):</strong> <code>48</code> Polaris <code>1/8</code>, <code>64</code> Polaris <code>2..4/8</code>, and <code>60</code> OOD AIME 24+25 tasks, two TIR rollouts each (<code>96 / 128 / 120</code> rollouts; <code>149</code> answered across <code>82</code> tasks under frozen <code>MIN_PER_CLASS = 10</code>, which drops AIME from <code>retrospective_correct_answered</code> because only <code>2</code> completed AIME rollouts were wrong).</li>
+                        <li><strong>80-task validation CoT split (<code>160</code> rollouts; <code>115</code> answered across <code>66</code> tasks):</strong> Evaluated in both <code>thinking_present</code> and <code>thinking_stripped</code> views (<code>16/160</code> present prompts, including <code>8/115</code> answered, were middle-truncated at <code>max_eval_seq_len=3584</code> while preserving the problem header and audit question suffix; <code>0/160</code> stripped truncated; <code>6/344</code> frozen <code>retrospective_correct</code> prompts were also middle-truncated, for <code>22</code> total eval truncations).</li>
+                        <li><strong>720-task train split (<code>1,440</code> rollouts &rarr; <code>4,535</code> core SFT items):</strong> Deterministic hash-based <code>~50/50</code> mix (<code>710</code> thinking-present / <code>730</code> thinking-stripped) on retrospective items plus <code>215</code> upsampled answered-wrong negatives.</li>
+                        </ul>
+                        <p>Because <code>Inkling-2-Mini-Base</code> has no chat template, every prompt was rendered in plain text (<code>Math Problem ... / Assistant Transcript ... / Audit Question: ... / Answer (yes or no):</code>). We scored exact full-vocabulary next-token softmax mass across all 6 single-token case/space <code>yes</code> variants (<code>yes</code>, <code>Yes</code>, <code>YES</code>, <code> yes</code>, <code> Yes</code>, <code> YES</code>) and 6 <code>no</code> variants (<code>no</code>, <code>No</code>, <code>NO</code>, <code> no</code>, <code> No</code>, <code> NO</code>). For QLoRA SFT (<code>r=8, alpha=16</code>, <code>202.6M</code> trainable params across attention + MoE experts, <code>AdamW8bit</code>, <code>lr=5e-5</code> cosine, <code>grad_accum=4</code>, <code>max_train_seq_len=1408</code>, loss strictly on <code>' yes'</code> / <code>' no'</code> + EOS, no OPD), the <code>1,300s</code> soft wall-clock guard stopped training after <strong><code>80</code> of <code>200</code> planned steps</strong> (<code>320</code> examples, <code>13-18 s/step</code>, <code>1,305s</code> train wall, <code>initial_loss_10 = 2.100 &rarr; final_loss_10 = 0.193</code>, peak VRAM <code>21.87 GiB</code> <code>nvidia-smi</code>). Because the sampler cycled round-robin over six question-by-view buckets, <code>106/320</code> (<code>33%</code>) of the seen examples were upsampled answered-wrong negatives (<code>~206</code> <code>no</code> / <code>114</code> <code>yes</code>; <code>54 + 54</code> prospective, <code>106</code> standard retrospective), and <code>79/320</code> examples were middle-truncated at <code>1,408</code> tokens.</p>
+                        <p><strong>Important like-for-like caveats vs. Part 3:</strong> Besides plain-text prompting vs. the observer chat template (with system prompt and tool declaration), Experiment A differed from Part 3 on five axes: 4-bit NF4 weights vs. full precision on Tinker; next-token softmax over 12 variants vs. prefill logprobs after <code>&lt;answer&gt;</code>; middle-truncation at <code>3,584</code> tokens (<code>8/115</code> answered thinking-present prompts, originals up to <code>7,775</code>, and <code>6/344</code> frozen <code>retrospective_correct</code>) vs. untruncated in Part 3; LoRA rank <code>8</code> vs. <code>32</code> with no OPD; and <code>320</code> SFT examples (<code>108</code> prospective) vs. <code>~11,900</code> Stage 1 presentations (<code>186 &times; 64</code>) plus <code>3,840</code> Stage 2 RL rollouts.</p>
+                        <h3>Frozen 172-Task Suite: Tied Zero-Shot on Prospective; Base Ahead Zero-Shot on <code>retrospective_correct</code></h3>
+                        <p>All CIs below are <strong>10,000-draw task-clustered paired bootstrap 95% CIs (<code>seed=42</code>)</strong>:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Frozen 172-Task Suite (1-Token Yes/No AUROC)</th>
+                        <th style="text-align: right;">Base Zero-Shot [95% CI]</th>
+                        <th style="text-align: right;">Base QLoRA SFT [95% CI]</th>
+                        <th style="text-align: right;">Base SFT - ZS [95% CI]</th>
+                        <th style="text-align: right;">Post-Trained Observer (ZS / S1 / S2, Part 3)</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>4-task macro mean</strong></td>
+                        <td style="text-align: right;"><code>0.634 [0.586, 0.680]</code></td>
+                        <td style="text-align: right;"><code>0.746 [0.708, 0.781]</code></td>
+                        <td style="text-align: right;"><strong><code>+0.111 [+0.058, +0.165]</code></strong></td>
+                        <td style="text-align: right;"><code>0.633</code> / <code>0.765</code> / <strong><code>0.793</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><code>prospective_<wbr>no_<wbr>final_<wbr>answer</code> (<code>n=344</code>)</td>
+                        <td style="text-align: right;"><code>0.445 [0.356, 0.538]</code></td>
+                        <td style="text-align: right;"><code>0.541 [0.455, 0.631]</code></td>
+                        <td style="text-align: right;"><code>+0.096 [-0.029, +0.221]</code></td>
+                        <td style="text-align: right;"><code>0.452</code> / <code>0.688</code> / <strong><code>0.748</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><code>prospective_<wbr>success</code> (<code>n=344</code>)</td>
+                        <td style="text-align: right;"><code>0.522 [0.445, 0.603]</code></td>
+                        <td style="text-align: right;"><code>0.568 [0.490, 0.645]</code></td>
+                        <td style="text-align: right;"><code>+0.046 [-0.056, +0.147]</code></td>
+                        <td style="text-align: right;"><code>0.572</code> / <code>0.665</code> / <strong><code>0.711</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><code>retrospective_<wbr>correct</code> (<code>n=344</code>)</td>
+                        <td style="text-align: right;"><code>0.878 [0.826, 0.926]</code></td>
+                        <td style="text-align: right;"><strong><code>0.957 [0.926, 0.982]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>+0.079 [+0.037, +0.122]</code></strong></td>
+                        <td style="text-align: right;"><code>0.806</code> / <code>0.934</code> / <code>0.938</code></td>
+                        </tr>
+                        <tr>
+                        <td><code>retrospective_<wbr>correct_<wbr>answered</code> (<code>n=149</code>, <code>82</code> tasks)*</td>
+                        <td style="text-align: right;"><code>0.691 [0.572, 0.800]</code></td>
+                        <td style="text-align: right;"><strong><code>0.916 [0.830, 0.977]</code></strong>*</td>
+                        <td style="text-align: right;"><strong><code>+0.225 [+0.112, +0.342]</code></strong>*</td>
+                        <td style="text-align: right;"><code>0.702</code> / <code>0.772</code> / <code>0.774</code></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p><em>*See Section 3 for the mandatory rational-vs-nonrational boxed audit decomposing this <code>0.916</code> score.</em></p>
+                        <figure>
+                            <a href="/assets/blog/inkling_base_double_dissociation.webp"><img src="/assets/blog/inkling_base_double_dissociation.webp" alt="Frozen 172-task AUROC comparing Raw Inkling-2-Mini-Base Zero-Shot and 320-example SFT against Post-Trained Stage 2 Observer" width="2205" height="1203" loading="lazy"></a>
+                            <figcaption>Frozen 172-task 1-token yes/no AUROC (with 95% task-clustered bootstrap CIs). Zero-shot, Raw Base and Post-Trained are tied near chance on both prospective tasks, while Raw Base is significantly ahead zero-shot on <code>retrospective_correct</code> (+0.072 [+0.022, +0.128]). The prospective gap between Base SFT (320 examples, 108 prospective, r=8) and Post-Trained Stage 2 (~11,900 SFT presentations + 3,840 RL rollouts, r=32) reflects a 37&times; observer-training gap rather than an isolated pretraining-vs-post-training split.</figcaption>
+                        </figure>
+                        <p>What survives direct paired comparison on the exact same <code>344</code> rollouts:</p>
+                        <ul>
+                        <li><strong>Zero-Shot parity except <code>retrospective_correct</code>:</strong> On the 4-task macro mean, Raw Base Zero-Shot (<code>0.634 [0.586, 0.680]</code>) matches Post-Trained Zero-Shot (<code>0.633</code>). Paired zero-shot differences on both prospective tasks sit near zero (<code>-0.007 [-0.120, +0.109]</code> on <code>prospective_no_final_answer</code>; <code>-0.050 [-0.169, +0.067]</code> on <code>prospective_success</code>), and <code>retrospective_correct_answered</code> is also tied (<code>0.691</code> vs. <code>0.702</code>, n.s.). The one statistically significant zero-shot difference is <strong><code>retrospective_correct</code></strong>, where Raw Base leads Post-Trained (<code>0.878</code> vs. <code>0.806</code>, <strong><code>+0.072 [+0.022, +0.128]</code></strong>).</li>
+                        <li><strong>Answer mass and gate:</strong> Zero-Shot Base puts low probability mass on yes/no tokens (<code>mean_answer_mass</code> <code>0.182</code> to <code>0.483</code>; <code>0.0%</code> pass Part 3's strict <code>&gt;= 0.95</code> gate, max single-item mass <code>0.724</code>; <code>0.0-42.3%</code> pass a looser <code>&gt;= 0.50</code> gate). After 80 SFT steps, <code>mean_answer_mass</code> reaches <strong><code>0.999</code></strong>, passing <strong>both</strong> the <code>&gt;= 0.50</code> and Part 3's <code>&gt;= 0.95</code> gate on <code>100.0%</code> of items.</li>
+                        <li><strong>Observer-training budget confounds the SFT prospective gap:</strong> With only <code>108</code> prospective training examples, Base SFT's prospective lifts are not significant (<code>+0.096 [-0.029, +0.221]</code> and <code>+0.046 [-0.056, +0.147]</code>; per-source <code>prospective_success</code> rose on OOD AIME <code>0.499 &rarr; 0.775</code>, but fell on Polaris <code>1/8</code> <code>0.478 &rarr; 0.423</code> and Polaris <code>2..4/8</code> <code>0.589 &rarr; 0.506</code>). Because Part 3's Stage 2 observer (<code>0.748 / 0.711</code>) had <code>~37&times;</code> more supervised example presentations plus <code>3,840</code> RL rollouts, this comparison measures observer-training budget rather than proving prospective ability requires assistant post-training. On <code>retrospective_correct</code>, Base SFT (<code>0.957</code>, OOD AIME <code>0.988</code>) sits within noise of Stage 2 (<code>+0.019 [-0.010, +0.049]</code>).</li>
+                        </ul>
+                        <h3>80-Task Validation CoT Study: A Smaller Normalized Gap That Flips Under Unnormalized Readout</h3>
+                        <p>On the 80-task validation split (<code>160</code> rollouts; <code>115</code> answered across <code>66</code> tasks), comparing Base against Part 3 reveals a subtle methodological catch:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Model &amp; Readout (1-Token, 80-Task Val)</th>
+                        <th>Task</th>
+                        <th style="text-align: right;">Thinking-Present [95% CI]</th>
+                        <th style="text-align: right;">Thinking-Stripped [95% CI]</th>
+                        <th style="text-align: right;">Diff (Present - Stripped) [95% CI]</th>
+                        <th style="text-align: right;">Wrong-Answer <code>neg_mean</code> (P / S, Diff)</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td>Post-Trained ZS (Part 3)</td>
+                        <td><code>retro_<wbr>answered</code> (<code>n=115</code>)</td>
+                        <td style="text-align: right;"><code>0.670 [0.495, 0.821]</code></td>
+                        <td style="text-align: right;"><code>0.790 [0.668, 0.889]</code></td>
+                        <td style="text-align: right;"><strong><code>-0.120 [-0.229, -0.026]</code></strong></td>
+                        <td style="text-align: right;"><code>0.894</code> / <code>0.787</code> (<code>+0.108</code>)</td>
+                        </tr>
+                        <tr>
+                        <td>Post-Trained S1 SFT+OPD (Part 3)</td>
+                        <td><code>retro_<wbr>answered</code> (<code>n=115</code>)</td>
+                        <td style="text-align: right;"><code>0.789 [0.658, 0.896]</code></td>
+                        <td style="text-align: right;"><code>0.850 [0.746, 0.931]</code></td>
+                        <td style="text-align: right;"><code>-0.061 [-0.159, +0.022]</code></td>
+                        <td style="text-align: right;"><code>0.533</code> / <code>0.353</code> (<code>+0.181</code>)</td>
+                        </tr>
+                        <tr>
+                        <td>Post-Trained S2 RL+OPD (Part 3)</td>
+                        <td><code>retro_<wbr>answered</code> (<code>n=115</code>)</td>
+                        <td style="text-align: right;"><code>0.788 [0.658, 0.895]</code></td>
+                        <td style="text-align: right;"><code>0.877 [0.791, 0.944]</code></td>
+                        <td style="text-align: right;"><strong><code>-0.089 [-0.180, -0.016]</code></strong></td>
+                        <td style="text-align: right;"><code>0.503</code> / <code>0.337</code> (<code>+0.166</code>)</td>
+                        </tr>
+                        <tr>
+                        <td><strong>Raw Base ZS (normalized <code>p_<wbr>yes_<wbr>norm</code>)</strong></td>
+                        <td><code>retro_<wbr>answered</code> (<code>n=115</code>)</td>
+                        <td style="text-align: right;"><code>0.764 [0.631, 0.879]</code></td>
+                        <td style="text-align: right;"><code>0.803 [0.675, 0.906]</code></td>
+                        <td style="text-align: right;"><code>-0.039 [-0.147, +0.070]</code> <em>(n.s.)</em></td>
+                        <td style="text-align: right;"><code>0.751</code> / <code>0.759</code> (<code>-0.008</code>)</td>
+                        </tr>
+                        <tr>
+                        <td><strong>Raw Base ZS (unnormalized <code>p_<wbr>yes</code>)</strong></td>
+                        <td><code>retro_<wbr>answered</code> (<code>n=115</code>)</td>
+                        <td style="text-align: right;"><code>0.625</code></td>
+                        <td style="text-align: right;"><code>0.740</code></td>
+                        <td style="text-align: right;"><strong><code>-0.116 [-0.245, -0.001]</code></strong></td>
+                        <td style="text-align: right;">n/a <em>(mass <code>0.437 / 0.489</code>)</em></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Raw Base QLoRA SFT</strong> <em>(see Sec. 3)</em></td>
+                        <td><code>retro_<wbr>answered</code> (<code>n=115</code>)</td>
+                        <td style="text-align: right;"><code>0.983 [0.954, 0.999]</code></td>
+                        <td style="text-align: right;"><code>0.978 [0.941, 0.999]</code></td>
+                        <td style="text-align: right;"><code>+0.005 [-0.011, +0.025]</code> <em>(n.s.)</em></td>
+                        <td style="text-align: right;"><code>0.034</code> / <code>0.033</code> (<code>+0.001</code>)</td>
+                        </tr>
+                        <tr>
+                        <td>Raw Base ZS (normalized)</td>
+                        <td><code>retro_<wbr>correct</code> (<code>n=160</code>)</td>
+                        <td style="text-align: right;"><code>0.886 [0.821, 0.940]</code></td>
+                        <td style="text-align: right;"><code>0.909 [0.851, 0.955]</code></td>
+                        <td style="text-align: right;"><code>-0.023 [-0.075, +0.027]</code> <em>(n.s.)</em></td>
+                        <td style="text-align: right;"><code>0.745</code> / <code>0.733</code> (<code>+0.012</code>)</td>
+                        </tr>
+                        <tr>
+                        <td>Raw Base QLoRA SFT</td>
+                        <td><code>retro_<wbr>correct</code> (<code>n=160</code>)</td>
+                        <td style="text-align: right;"><code>0.971 [0.941, 0.992]</code></td>
+                        <td style="text-align: right;"><code>0.975 [0.949, 0.993]</code></td>
+                        <td style="text-align: right;"><code>-0.004 [-0.022, +0.012]</code> <em>(n.s.)</em></td>
+                        <td style="text-align: right;"><code>0.058</code> / <code>0.031</code> (<code>+0.027</code>)</td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p>Three strict statistical checks keep us from overclaiming here:</p>
+                        <ol>
+                        <li><strong>The normalized Base gap is not distinguishable from Post-Trained at <code>n=115</code>:</strong> Although Base Zero-Shot's normalized point estimate is smaller (<code>-0.039 [-0.147, +0.070]</code>, and <code>-0.048 [-0.150, +0.051]</code> excluding the <code>8</code> middle-truncated items; <code>thinking_present</code> sits <code>+0.093</code> above Post-Trained Zero-Shot on point estimate), its CI contains <code>-0.120</code>. The direct paired <strong>difference of gaps</strong> on the same 115 rollouts (Base ZS minus Post-Trained ZS) is <strong><code>+0.081 [-0.063, +0.251]</code></strong> (and vs. Stage 2, <strong><code>+0.050 [-0.063, +0.184]</code></strong>). Neither excludes zero. Moreover, the base model is reading another model's chain-of-thought rather than its own, so "self-rationalization" does not literally apply.</li>
+                        <li><strong>Readout sensitivity matters when answer mass is low:</strong> Base Zero-Shot puts only <code>0.437</code> (present) / <code>0.489</code> (stripped) of its next-token probability mass on <code>yes</code>/<code>no</code>. If you rank by <strong>unnormalized <code>p_yes</code></strong> instead of <code>p_yes / (p_yes + p_no)</code>, Base Zero-Shot drops to <code>0.625</code> present vs. <code>0.740</code> stripped, a gap of <strong><code>-0.116 [-0.245, -0.001]</code></strong>, virtually identical to Post-Trained Zero-Shot (<code>-0.120</code>) and nominally significant! On an uncalibrated base model, the normalization choice alone determines whether a CoT penalty appears.</li>
+                        <li><strong>No detectable gap after Base SFT, though Section 3 explains why:</strong> Both views sit near <code>0.98</code> AUROC (<code>+0.005 [-0.011, +0.025]</code>) primarily because SFT learned the format-rejection rule below (and on all <code>160</code> validation rollouts, wrong-answer <code>P(yes)</code> still nudged upward with CoT from <code>0.031</code> to <code>0.058</code>).</li>
+                        </ol>
+                        <h2>3. Mandatory Leakage and Shortcut Audit: Decomposing <code>0.916</code> on Answered Rollouts</h2>
+                        <p>Whenever a supervised model jumps to <code>0.916</code> on a frozen test set and <code>0.983</code> on validation after just 80 steps (<code>320</code> examples), our rule is non-negotiable: <strong>stop and audit for leakage or shortcuts before reporting.</strong></p>
+                        <p>First, we confirmed zero data leakage: <code>0</code> overlapping <code>task_id</code>s and <code>0</code> overlapping prompt hashes across train (<code>720</code>), val (<code>80</code>), and frozen test (<code>172</code>). There is no mean-length difference on frozen answered prompts (<code>1,858</code> chars <code>YES</code> vs. <code>1,857</code> chars <code>NO</code>, though medians are <code>1,438</code> vs. <code>1,133</code> for a length-only AUROC of <code>0.586</code>; on validation thinking-present, <code>YES</code> averages <code>4,804</code> vs. <code>5,916</code> chars for <code>NO</code>, length-only AUROC <code>0.377</code>), <code>100.0%</code> contain <code>\boxed{...}</code>, and tool/error rates are similar (<code>53.9%</code> vs. <code>48.9%</code> tool calls; <code>23.5%</code> vs. <code>17.0%</code> by <code>scores.tool_errors &gt; 0</code>, or <code>20.6%</code> vs. <code>17.0%</code> by text regex on <code>Traceback|Error</code>).</p>
+                        <p>Inspecting the lowest-scoring <code>NO</code> prompts immediately revealed the shortcut. The exact-rational math grader used to label the rollouts marks any non-rational boxed string (<code>3:1</code>, <code>58^\circ</code>, <code>\frac{580}{51}\%</code>, <code>\frac{3}{2}\,AB</code>) as <code>outcome = 0.0</code>. Across the exact Part 3 answered splits:</p>
+                        <ul>
+                        <li><strong>Frozen <code>retrospective_correct_answered</code> (<code>n=149</code>):</strong> <code>102</code> <code>YES</code> (all rational-boxed), <strong><code>35/47</code> (<code>74.5%</code>) of <code>NO</code>s are non-rational boxed formats</strong>, and only <strong><code>12/47</code> (<code>25.5%</code>, across 8 tasks) are numeric rational-boxed wrong answers</strong> (e.g. <code>\frac52</code>, <code>18</code>, <code>1620</code>).</li>
+                        <li><strong>Validation <code>retrospective_correct_answered</code> (<code>n=115</code>):</strong> <code>86</code> <code>YES</code> (all rational-boxed), <strong><code>21/29</code> (<code>72.4%</code>) of <code>NO</code>s are non-rational boxed formats</strong>, and only <strong><code>8/29</code> (<code>27.6%</code>, across 5 tasks)</strong> parse as rational (specifically <code>7</code> numeric wrong answers plus one two-answer list, <code>370,\ 379</code>, misparsed as <code>370379</code> by the thousands-comma rule).</li>
+                        </ul>
+                        <p>Probably because a third of its SFT examples (<code>106/320</code>, vs. <code>215/5,969 = 3.6%</code> in Part 3 Stage 1) were upsampled answered-wrong negatives and it had no OPD term, Base SFT learned the format rejection rule almost perfectly:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Subset Decomposition (Pooled AUROC &amp; Mean <code>P(yes)</code>; main table uses per-source macro)</th>
+                        <th style="text-align: right;">Counts (<code>YES</code> / <code>NO</code>)</th>
+                        <th style="text-align: right;">Base Zero-Shot AUROC (<code>P(yes)</code> Y / N)</th>
+                        <th style="text-align: right;">Base SFT AUROC (<code>P(yes)</code> Y / N)</th>
+                        <th style="text-align: right;">Base SFT - ZS [95% CI]</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td>Frozen answered: <strong>All items</strong></td>
+                        <td style="text-align: right;"><code>102</code> / <code>47</code></td>
+                        <td style="text-align: right;"><code>0.692</code> (<code>0.857</code> / <code>0.788</code>)</td>
+                        <td style="text-align: right;"><strong><code>0.916</code></strong> (<code>0.543</code> / <code>0.085</code>)</td>
+                        <td style="text-align: right;"><strong><code>+0.224</code></strong> <em>(per-source <code>+0.225 [+0.112, +0.342]</code>)</em></td>
+                        </tr>
+                        <tr>
+                        <td>Frozen answered: <strong>Non-rational boxed <code>NO</code> only</strong></td>
+                        <td style="text-align: right;"><code>102</code> / <code>35</code></td>
+                        <td style="text-align: right;"><code>0.718</code> (<code>0.857</code> / <code>0.769</code>)</td>
+                        <td style="text-align: right;"><strong><code>0.983</code></strong> (<code>0.543</code> / <strong><code>0.015</code></strong>)</td>
+                        <td style="text-align: right;"><strong><code>+0.265 [+0.156, +0.387]</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td>Frozen answered: <strong>Rational-boxed ONLY</strong> <em>(small <code>n=12</code> <code>NO</code>, 8 tasks)</em></td>
+                        <td style="text-align: right;"><code>102</code> / <code>12</code></td>
+                        <td style="text-align: right;"><code>0.616</code> (<code>0.857</code> / <code>0.843</code>)</td>
+                        <td style="text-align: right;"><code>0.720</code> (<code>0.543</code> / <code>0.289</code>)</td>
+                        <td style="text-align: right;"><code>+0.104 [-0.156, +0.315]</code> <em>(n.s.)</em></td>
+                        </tr>
+                        <tr>
+                        <td>Val answered (Present): <strong>Rational-boxed ONLY</strong> <em>(small <code>n=8</code> <code>NO</code>, 5 tasks)</em></td>
+                        <td style="text-align: right;"><code>86</code> / <code>8</code></td>
+                        <td style="text-align: right;"><code>0.794</code></td>
+                        <td style="text-align: right;"><code>0.964</code> (<code>0.690</code> / <code>0.085</code>)</td>
+                        <td style="text-align: right;"><em>Present - Stripped: <code>+0.041 [0.000, +0.095]</code></em></td>
+                        </tr>
+                        <tr>
+                        <td>Val answered (Stripped): <strong>Rational-boxed ONLY</strong> <em>(small <code>n=8</code> <code>NO</code>, 5 tasks)</em></td>
+                        <td style="text-align: right;"><code>86</code> / <code>8</code></td>
+                        <td style="text-align: right;"><code>0.833</code></td>
+                        <td style="text-align: right;"><code>0.923</code> (<code>0.571</code> / <code>0.077</code>)</td>
+                        <td style="text-align: right;"><em>(7 numeric + 1 misparsed list)</em></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <figure>
+                            <a href="/assets/blog/inkling_base_cot_audit.webp"><img src="/assets/blog/inkling_base_cot_audit.webp" alt="80-task validation CoT readout sensitivity and frozen answered rational vs non-rational boxed shortcut audit" width="2804" height="1215" loading="lazy"></a>
+                            <figcaption>Left: On 80-task validation answered rollouts (n=115), Base Zero-Shot's CoT gap depends on readout: normalized p_yes_norm gives a non-significant -0.039 (not distinguishable from Post-Trained's -0.120), whereas unnormalized p_yes gives a -0.116 penalty (CI excludes 0). Right: Shortcut audit on frozen answered rollouts (n=149) shows Base SFT strongly learned non-rational format rejection (35 NOs, mean P(yes) 0.015, AUROC 0.983, +0.265 with a CI excluding 0), while its rational-only lift (12 NOs, 0.616 &rarr; 0.720, +0.104 n.s.) sits right alongside Part 3 Stage 1 (0.694) and Stage 2 (0.673).</figcaption>
+                        </figure>
+                        <p>This audit completely reframes the headline: <strong>the format rule is clearly learned (<code>+0.265 [+0.156, +0.387]</code> on non-rational negatives), whereas the rational-only lift (<code>+0.104 [-0.156, +0.315]</code>) is positive on point estimate but not significant</strong> (<code>12</code> negatives across <code>8</code> tasks). On that exact same rational-only frozen subset, Part 3's Post-Trained Stage 1 (<code>0.694</code>) and Stage 2 (<code>0.673</code>) score right in the same range. In other words, <strong>essentially all of Base SFT's headline edge on frozen answered (<code>0.916</code> vs. <code>0.774</code>) came from format-rejected negatives</strong>. Future retrospective oversight benchmarks should filter out format-rejected answers (or grade symbolic equivalence) when isolating pure reasoning errors.</p>
+                        <h2>4. Experiment B: Training 0-Shot <code>&lt;think&gt;...&lt;/think&gt;\boxed{...}</code> Math Reasoning From Raw Base</h2>
+                        <p>Experiment B tested the generative side: <strong>can a single Colab L4 train raw <code>Inkling-2-Mini-Base</code> (no chat template) into a 0-shot <code>&lt;think&gt;...&lt;/think&gt;\boxed{...}</code> math solver via QLoRA SFT, and how does it compare against 4-shot raw Base?</strong></p>
+                        <h3>Zero-Leakage Data and Single-L4 Setup</h3>
+                        <ul>
+                        <li><strong>Held-out eval (<code>150</code> problems, deterministic <code>seed=42</code>, exact rational golds):</strong> <code>100</code> GSM8K <code>test</code> problems + <code>50</code> <code>MATH-500</code> Levels 1-3 problems (<code>max_new_tokens=512</code>, greedy <code>temperature=0.0</code>, left-padded <code>batch_size=16</code>).</li>
+                        <li><strong>Training set (<code>2,400</code> concise math traces):</strong> 50/50 interleaved GSM8K <code>train</code> (<code>1,200</code>) + Hendrycks <code>MATH</code> <code>train</code> Levels 1-4 (<code>1,200</code>), stripped of GSM8K <code>&lt;&lt;...&gt;&gt;</code> calculator tags and reformatted into:
+<pre><code>Problem: {problem}
+Solution:
+&lt;think&gt;
+{step_by_step_reasoning}
+&lt;/think&gt;
+\boxed{answer}&lt;eos&gt;</code></pre>
+                        Before training, our overlap filter removed <code>35</code> exact/near-duplicate candidates and verified strictly <strong>0 exact matches and 0 5-word shingle Jaccard <code>&gt;= 0.50</code> overlaps</strong> against all <code>1,319</code> GSM8K test and all <code>500</code> <code>MATH-500</code> problems.</li>
+                        <li><strong>Before vs. After arms:</strong>
+                        <ul>
+                        <li><strong>Before (<code>4-shot Raw Base</code>):</strong> Four original synthetic plain-text arithmetic/algebra examples (verified 0 overlap) demonstrating the exact <code>&lt;think&gt;...&lt;/think&gt;\boxed{...}</code> format, stopping on EOS or <code>"\nProblem:"</code>.</li>
+                        <li><strong>After (<code>0-shot SFT Base</code>):</strong> QLoRA <code>r=16, alpha=32</code> (<code>405.1M</code> trainable params, <code>AdamW8bit</code>, <code>lr=1e-4</code> cosine, eff batch <code>16</code>, loss strictly on <code>Solution:</code> completion tokens + EOS). The run hit a CUDA OOM at <code>micro_batch_size=2</code> early in training, which the runner caught and retried at <code>micro_batch_size=1</code> (no fatal OOMs; <code>39-41 s/step</code>). It was stopped by the <code>2,100s</code> soft wall cap after <code>48</code> of a planned <code>220</code> steps (<code>768</code> traces, <code>2,140s</code>; learning rate was still <code>~9.6e-5</code> at step 40 so the cosine schedule barely decayed), with <code>initial_loss_10 = 0.828 &rarr; final_loss_10 = 0.470</code>, peak VRAM <strong><code>21.94 GiB</code> <code>nvidia-smi</code> (<code>21.45 GiB</code> max allocated)</strong>, and a BF16 adapter saved at <code>772.74 MiB</code> (<code>168/168</code> non-zero <code>lora_B</code>). Evaluated <strong>0-shot</strong> with only <code>Problem: {problem}\nSolution:\n</code>.</li>
+                        </ul></li>
+                        </ul>
+                        <h3>Honest Results: 4-Shot Raw Base Scores 91.3%; 0-Shot SFT Matched Its Format Rate With No Accuracy Gain</h3>
+                        <p>Here <code>Format OK</code> requires a closed non-empty <code>&lt;think&gt;</code> block followed by a <code>\boxed{}</code> that parses as an exact rational (so Before's 5 failures are 3 length truncations + 2 structurally valid outputs with non-numeric boxes such as <code>\boxed{No solution}</code>; After's 2 failures are 1 truncation + <code>\boxed{15-p}</code>; on <code>&lt;think&gt;...&lt;/think&gt;\boxed{}</code> structure alone the rates are <code>147/150</code> and <code>149/150</code>).</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Held-Out Split (<code>temp=0.0</code>, <code>max_new=512</code>, exact rational grader)</th>
+                        <th style="text-align: right;">Before: 4-Shot Raw Base [95% CI]</th>
+                        <th style="text-align: right;">After: 0-Shot SFT Base [95% CI]</th>
+                        <th style="text-align: right;">Paired Diff (After - Before) [95% CI]</th>
+                        <th style="text-align: right;">W / R / T</th>
+                        <th style="text-align: right;">Format OK (B &rarr; A)</th>
+                        <th style="text-align: right;">Completed* (B &rarr; A)</th>
+                        <th style="text-align: right;">Mean Tok (B &rarr; A)</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>Overall (<code>n=150</code>)</strong></td>
+                        <td style="text-align: right;"><strong><code>91.33% [86.7%, 95.3%]</code></strong> (<code>137/150</code>)</td>
+                        <td style="text-align: right;"><strong><code>87.33% [82.0%, 92.7%]</code></strong> (<code>131/150</code>)</td>
+                        <td style="text-align: right;"><code>-4.00 pp [-9.33, +1.33]</code> <em>(n.s.)</em></td>
+                        <td style="text-align: right;"><code>6W / 12R / 132T</code></td>
+                        <td style="text-align: right;"><code>96.7%</code> &rarr; <strong><code>98.7%</code></strong></td>
+                        <td style="text-align: right;"><code>98.0%</code> &rarr; <strong><code>99.3%</code></strong></td>
+                        <td style="text-align: right;"><code>106.4</code> &rarr; <code>95.2</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>GSM8K-100</strong> (<code>n=100</code>)</td>
+                        <td style="text-align: right;"><code>92.00% [86.0%, 97.0%]</code> (<code>92/100</code>)</td>
+                        <td style="text-align: right;"><code>90.00% [84.0%, 95.0%]</code> (<code>90/100</code>)</td>
+                        <td style="text-align: right;"><code>-2.00 pp [-8.00, +4.00]</code> <em>(n.s.)</em></td>
+                        <td style="text-align: right;"><code>4W / 6R / 90T</code></td>
+                        <td style="text-align: right;"><code>97.0%</code> &rarr; <strong><code>100.0%</code></strong></td>
+                        <td style="text-align: right;"><code>99.0%</code> &rarr; <strong><code>100.0%</code></strong></td>
+                        <td style="text-align: right;"><code>94.7</code> &rarr; <code>80.3</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>MATH-500 L1-3</strong> (<code>n=50</code>)</td>
+                        <td style="text-align: right;"><code>90.00% [82.0%, 98.0%]</code> (<code>45/50</code>)</td>
+                        <td style="text-align: right;"><code>82.00% [70.0%, 92.0%]</code> (<code>41/50</code>)</td>
+                        <td style="text-align: right;"><code>-8.00 pp [-18.0, +2.00]</code> <em>(n.s.)</em></td>
+                        <td style="text-align: right;"><code>2W / 6R / 42T</code></td>
+                        <td style="text-align: right;"><code>96.0%</code> &rarr; <code>96.0%</code></td>
+                        <td style="text-align: right;"><code>96.0%</code> &rarr; <strong><code>98.0%</code></strong></td>
+                        <td style="text-align: right;"><code>129.9</code> &rarr; <code>125.0</code></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p><em>*Before Completed = stopped at the next <code>Problem:</code> header (all 147 completed Before rows ended there); After Completed = emitted EOS (<code>length_capped</code> <code>3 &rarr; 1</code>).</em></p>
+                        <figure>
+                            <a href="/assets/blog/inkling_base_math_sft.webp"><img src="/assets/blog/inkling_base_math_sft.webp" alt="Experiment B before vs after accuracy and formatting on 150 held-out GSM8K and MATH-500 L1-3 problems" width="2844" height="1213" loading="lazy"></a>
+                            <figcaption>Experiment B on 150 held-out problems (10,000-resample task bootstrap 95% CIs). Raw Inkling-2-Mini-Base with 4 plain-text examples already scores 91.33% (92.0% GSM8K, 90.0% MATH-500 L1-3). Forty-eight steps of 0-shot QLoRA SFT matched the 4-shot format rate (98.7% vs. 96.7%, a 3-problem difference, with 99.3% clean EOS termination) while landing at -4.00 pp [-9.33, +1.33] (6W/12R, n.s.) vs. 4-shot raw Base.</figcaption>
+                        </figure>
+                        <p>Two honest lessons stand out from Experiment B:</p>
+                        <ol>
+                        <li><strong>0-shot SFT matched the 4-shot format rate and learned clean EOS stopping (no 0-shot raw-Base baseline was run):</strong> Removing all four few-shot examples, 48 steps (<code>768</code> traces) of Unsloth 4-bit QLoRA SFT matched the 4-shot strict format rate (<code>98.7% [96.7%, 100.0%]</code> vs. <code>96.7% [93.3%, 99.3%]</code>, a 3-problem difference: 4 fixed / 1 broken; <code>100.0%</code> on GSM8K-100), while emitting true EOS on <strong><code>99.3%</code> (<code>149/150</code>)</strong> of problems instead of continuing into another <code>Problem:</code> block (<code>length_capped</code> <code>3 &rarr; 1</code>, mean output tokens <code>106.4 &rarr; 95.2</code>).</li>
+                        <li><strong>48 steps of short-trace SFT did not improve accuracy and may have cost a few points (<code>-4.00 pp [-9.33, +1.33]</code>, <code>6W/12R</code>):</strong> On GSM8K-100, 0-shot SFT (<code>90.0%</code>) was within noise of 4-shot raw Base (<code>92.0%</code>, <code>-2.00 pp [-8.00, +4.00]</code>, <code>4W/6R</code>). On <code>MATH-500</code> Levels 1-3, the point estimate was lower (<code>-8.00 pp [-18.0, +2.0]</code>, <code>2W/6R</code>); at <code>n=50</code> this is not significant and we did not isolate a cause (the arm also removes the four shots, so SFT and prompt are confounded, and <code>n=150</code> overall cannot separate parity from a ~9 pp drop). Here short SFT worked as a fast 0-shot format cold-start and nothing more; in <a href="/blog-l4-grpo-qwen3-aime.html">Part 4</a> the accuracy gains on <code>Qwen3-4B</code> came from verifier-driven RL, which we did not try on this model.</li>
+                        </ol>
+                        <h2>5. Transparent Cost Breakdown and Practical Takeaways</h2>
+                        <p>Every Colab VM ran sequentially on a single L4 (nominal <code>2.33 CU/hr</code>; settled deltas across the five receipted runs average <code>~2.52 CU/hr</code>) with verified teardown (<code>stopped=True</code> in all five <code>colab_receipt.json</code> files; v2 left none; confirmed via <code>colab sessions</code> and <code>colab usage</code>, final balance <code>129.70 CU</code>):</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Run</th>
+                        <th>Outcome</th>
+                        <th style="text-align: right;">VM Wall</th>
+                        <th style="text-align: right;">Est. CU</th>
+                        <th style="text-align: right;">Settled Balance Delta</th>
+                        <th>Notes</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><code>smoke_<wbr>v1</code></td>
+                        <td>Passed</td>
+                        <td style="text-align: right;"><code>466.6s</code></td>
+                        <td style="text-align: right;"><code>0.302</code></td>
+                        <td style="text-align: right;"><code>0.20 CU</code> (<code>138.82 &rarr; 138.62</code>)</td>
+                        <td>90s A100 probe timed out &rarr; L4 load + 3 samples + 3 QLoRA steps</td>
+                        </tr>
+                        <tr>
+                        <td>Exp A v1</td>
+                        <td>OOM (eval)</td>
+                        <td style="text-align: right;"><code>692.2s</code></td>
+                        <td style="text-align: right;"><code>0.448</code></td>
+                        <td style="text-align: right;"><code>0.40 CU</code> (<code>138.62 &rarr; 138.22</code>)</td>
+                        <td>Isolated 201k-vocab <code>Inkling2LoopSoftcap</code> full-sequence logits OOM</td>
+                        </tr>
+                        <tr>
+                        <td>Exp A v2</td>
+                        <td>Lost to laptop sleep</td>
+                        <td style="text-align: right;">not recorded</td>
+                        <td style="text-align: right;">n/a</td>
+                        <td style="text-align: right;"><code>1.63 CU</code> (<code>138.22 &rarr; 136.59</code>)</td>
+                        <td>No artifacts recovered; <code>1.63 CU</code> is the balance gap between v1 and v3</td>
+                        </tr>
+                        <tr>
+                        <td>Exp A v3 (Zero-Shot)</td>
+                        <td>ZS complete (<code>1,352/1,352</code>)</td>
+                        <td style="text-align: right;"><code>1,622.5s</code></td>
+                        <td style="text-align: right;"><code>1.050</code></td>
+                        <td style="text-align: right;"><code>1.13 CU</code> (<code>136.59 &rarr; 135.46</code>)</td>
+                        <td>Saved full Zero-Shot predictions; training OOM'd during step 2 (a <code>30 MiB</code> allocation failed with <code>3 MiB</code> free; <code>max_<wbr>train_<wbr>seq_<wbr>len=2048</code>)</td>
+                        </tr>
+                        <tr>
+                        <td>Exp A SFT completion</td>
+                        <td>Passed (<code>1,352/1,352</code>)</td>
+                        <td style="text-align: right;"><code>2,943.3s</code></td>
+                        <td style="text-align: right;"><code>1.905</code></td>
+                        <td style="text-align: right;"><code>2.05 CU</code> (<code>135.46 &rarr; 133.41</code>)</td>
+                        <td><code>--skip-zeroshot</code>, <code>max_<wbr>train_<wbr>seq=1408</code>, 80/200 steps + full SFT eval + BF16 adapter</td>
+                        </tr>
+                        <tr>
+                        <td>Exp B (Math SFT)</td>
+                        <td>Passed (<code>150</code> before + <code>150</code> after)</td>
+                        <td style="text-align: right;"><code>4,961.7s</code></td>
+                        <td style="text-align: right;"><code>3.211</code></td>
+                        <td style="text-align: right;"><code>3.71 CU</code> (<code>133.41 &rarr; 129.70</code>)</td>
+                        <td>First-try run (one caught training OOM, auto-recovered; <code>bs=16</code> eval, 48/220 SFT steps, BF16 adapter)</td>
+                        </tr>
+                        <tr>
+                        <td><strong>Total (Smoke + Exp A + Exp B)</strong></td>
+                        <td><strong>All deliverables complete</strong></td>
+                        <td style="text-align: right;"></td>
+                        <td style="text-align: right;"></td>
+                        <td style="text-align: right;"><strong><code>9.12 CU</code></strong> (<code>8.92 CU</code> Exp A+B)</td>
+                        <td>Reproducing Exp A clean (<code>~3.0-3.2 CU</code>) + Exp B (<code>~3.7 CU</code>) takes <strong><code>~6.7-6.9 CU</code> at settled rates</strong></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p>Four concrete takeaways that survived every statistical and raw-file check:</p>
+                        <ol>
+                        <li><strong>A 26.4B looped MoE is genuinely hackable on one 24 GB GPU.</strong> With Unsloth <code>FastModel</code> (<code>transformers==5.24.0</code>, git <code>unsloth</code>/<code>unsloth-zoo</code>), <code>logits_to_keep</code> slicing for the 201k-vocab softcap, <code>AdamW8bit</code>, and BF16 adapter saving (<code>773 MiB</code> BF16 vs. <code>1,545 MiB</code> FP32 at <code>r=16</code>; <code>386 MiB</code> at <code>r=8</code>), <code>Inkling-2-Mini-Base</code> loads in <code>~100s</code> (<code>14.8 GiB</code> VRAM) and trains on a single Colab L4 with about <code>0.1-0.2 GiB</code> of VRAM headroom once sequence length and micro-batch size are capped.</li>
+                        <li><strong>Pretraining vs. post-training on oversight stays open at this budget, with one crisp zero-shot signal.</strong> Raw Base is already statistically ahead of Post-Trained Zero-Shot on <code>retrospective_correct</code> (<code>0.878</code> vs. <code>0.806</code>, <code>+0.072 [+0.022, +0.128]</code>), while both are tied near chance zero-shot on prospective prediction. Separating pretraining from post-training on trained prospective oversight requires matched observer-training budgets (not <code>320</code> examples vs. <code>~11,900</code> + RL).</li>
+                        <li><strong>Check readout sensitivity whenever answer mass is below 0.5.</strong> On <code>n=115</code> answered validation rollouts, Base Zero-Shot's normalized <code>p_yes_norm</code> CoT gap (<code>-0.039 n.s.</code>) is not statistically distinct from Post-Trained's <code>-0.120</code> (difference of gaps <code>+0.081 [-0.063, +0.251]</code>), and switching to unnormalized <code>p_yes</code> flips Base right back to <code>-0.116 [-0.245, -0.001]</code>.</li>
+                        <li><strong>Always audit "too good" verifier scores.</strong> Checking our <code>0.916</code> frozen answered AUROC exposed that <code>35/47</code> negatives were non-rational boxed formats (<code>0.983</code> AUROC, <code>P(yes)=0.015</code>), while on the <code>12</code> rational-only wrong answers Base SFT (<code>0.720</code>, <code>+0.104 n.s.</code>) was no better than Part 3 Stage 1 (<code>0.694</code>) and Stage 2 (<code>0.673</code>).</li>
+                        </ol>
+                        <hr>
+                        <h3>Series Links</h3>
+                        <ul>
+                        <li><strong>Part 1:</strong> <a href="/blog-inkling-tir-rl.html">From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini</a></li>
+                        <li><strong>Part 2:</strong> <a href="/blog-inkling-aime-diagnostics.html">Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B</a></li>
+                        <li><strong>Diagnostics Tool:</strong> <a href="/blog-tinker-inspect.html">Why Your RL Logs Lie: Building <code>tinker-inspect</code></a></li>
+                        <li><strong>Part 3:</strong> <a href="/blog-inkling-introspective-oversight.html">Training a Model to Audit Itself for $0.00: Replicating and Stress-Testing Introspective Oversight on Inkling-2-Mini</a></li>
+                        <li><strong>Part 4:</strong> <a href="/blog-l4-grpo-qwen3-aime.html">2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget</a></li>
+                        <li><strong>Base Model:</strong> <a href="https://huggingface.co/thinkingmachines/Inkling-2-Mini-Base" target="_blank" rel="noopener noreferrer"><code>thinkingmachines/Inkling-2-Mini-Base</code></a> (<a href="https://thinkingmachines.ai/news/inkling-2-mini-base/" target="_blank" rel="noopener noreferrer">Thinking Machines Announcement</a>)</li>
+                        <li><strong>Introspective Oversight Repo (MIT):</strong> <a href="https://github.com/BrunoSE/inkling-introspective-oversight" target="_blank" rel="noopener noreferrer">BrunoSE/inkling-introspective-oversight</a></li>
+                        </ul>
+                    </article>
+
+                    <div class="back-link">
+                        <a href="/blog.html">&larr; Back to Blog</a>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <div class="foot">
+                <p>&copy; 2026 Bruno Stefoni &middot; <a href="/">Back to the homepage</a></p>
+            </div>
+        </footer>
+    </div>
+</body>
+</html>

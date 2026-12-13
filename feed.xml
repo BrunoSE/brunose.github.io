@@ -7,7 +7,15 @@
     <atom:link href="https://brunose.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Technical writing on agents, reinforcement learning, and production AI.</description>
     <language>en-us</language>
-    <lastBuildDate>Fri, 11 Dec 2026 22:40:00 GMT</lastBuildDate>
+    <lastBuildDate>Sun, 13 Dec 2026 18:00:00 GMT</lastBuildDate>
+
+    <item>
+        <title>Running and Auditing Raw Inkling-2-Mini-Base on One 24 GB Colab L4: What Survived Our Fact-Check</title>
+        <link>https://brunose.github.io/blog-inkling-base-colab.html</link>
+        <guid isPermaLink="true">https://brunose.github.io/blog-inkling-base-colab.html</guid>
+        <pubDate>Sun, 13 Dec 2026 18:00:00 GMT</pubDate>
+        <description>A 26.4B looped MoE loads and QLoRA-trains on one 24 GB Colab L4 for 9.12 CU. The raw base model is ahead zero-shot on one retrospective oversight task (+0.072), its 0.916 answered-only AUROC turns out to be mostly a format-rule shortcut, its chain-of-thought gap depends on the readout, and 48 steps of math-format SFT matched the 4-shot format rate without improving accuracy.</description>
+    </item>
 
     <item>
         <title>2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget</title>
