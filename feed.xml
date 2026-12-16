@@ -7,7 +7,15 @@
     <atom:link href="https://brunose.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Technical writing on agents, reinforcement learning, and production AI.</description>
     <language>en-us</language>
-    <lastBuildDate>Sun, 13 Dec 2026 18:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Tue, 15 Dec 2026 23:00:00 GMT</lastBuildDate>
+
+    <item>
+        <title>What Changes Inside the Loop: Loop-Count Sweeps, Message Ablations, and MoE Expert Masking in a 26B Looped MoE</title>
+        <link>https://brunose.github.io/blog-inkling-loop-alignment-interp.html</link>
+        <guid isPermaLink="true">https://brunose.github.io/blog-inkling-loop-alignment-interp.html</guid>
+        <pubDate>Tue, 15 Dec 2026 23:00:00 GMT</pubDate>
+        <description>Si</description>
+    </item>
 
     <item>
         <title>Running and Auditing Raw Inkling-2-Mini-Base on One 24 GB Colab L4: What Survived Our Fact-Check</title>
