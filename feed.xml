@@ -7,7 +7,15 @@
     <atom:link href="https://brunose.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Technical writing on agents, reinforcement learning, and production AI.</description>
     <language>en-us</language>
-    <lastBuildDate>Tue, 15 Dec 2026 23:00:00 GMT</lastBuildDate>
+    <lastBuildDate>Mon, 21 Dec 2026 21:30:00 GMT</lastBuildDate>
+
+    <item>
+        <title>Merging Specialist Policies for $0.00: Multi-Teacher On-Policy Distillation vs. Sequential Fine-Tuning on Inkling-2-Mini</title>
+        <link>https://brunose.github.io/blog-inkling-mopd-vs-sequential.html</link>
+        <guid isPermaLink="true">https://brunose.github.io/blog-inkling-mopd-vs-sequential.html</guid>
+        <pubDate>Mon, 21 Dec 2026 21:30:00 GMT</pubDate>
+        <description>An 8-arm comparison merging a Math TIR RL teacher (80.8% zero-shot AIME 24+25) and an Introspective Oversight teacher (0.793 prefill AUROC) on free Inkling-2-Mini for $0.00 API spend and an estimated 0.81 CU Colab CPU. Sequential SFT + T1 OPD holds 78.3% AIME (94.9% precision given completion) and 0.770 Hybrid oversight; removing OPD drops precision -8.7 pp and collapses explanations into bare boxed guesses; 120-step zero-label MOPD with exact 2-point Forward-KL reaches 75.8% AIME and 0.806 Hybrid AUROC (0.875 OOD AIME, 0.216 Brier).</description>
+    </item>
 
     <item>
         <title>What Changes Inside the Loop: Loop-Count Sweeps, Message Ablations, and MoE Expert Masking in a 26B Looped MoE</title>

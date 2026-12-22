@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Merging Specialist Policies for $0.00: Multi-Teacher On-Policy Distillation vs. Sequential Fine-Tuning on Inkling-2-Mini | Bruno Stefoni</title>
+    <meta name="description" content="Controlled 8-arm comparison of Multi-Teacher On-Policy Distillation (MOPD) vs. Sequential Fine-Tuning on free Inkling-2-Mini: causal no-OPD and Stage 2 RL controls, exact 2-point Forward-KL soft targets curing binary mode collapse on prospective_success, and 0.806 Hybrid oversight AUROC at 75.8% AIME 24+25 TIR.">
+    <meta name="author" content="Bruno Stefoni">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://brunose.github.io/blog-inkling-mopd-vs-sequential.html">
+    <meta property="og:title" content="Merging Specialist Policies for $0.00: Multi-Teacher On-Policy Distillation vs. Sequential Fine-Tuning on Inkling-2-Mini">
+    <meta property="og:description" content="Merging Math TIR (80.8% AIME) and Oversight (0.793 AUROC) specialists on free Inkling-2-Mini: dropping OPD hides an -8.7 pp precision drop and bare boxed collapse; exact 2-point Forward-KL MOPD cures mode collapse on prospective_success and hits 0.806 Hybrid AUROC at 75.8% AIME.">
+    <meta property="og:image" content="https://brunose.github.io/assets/preview.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/assets/retro.css">
+    <link rel="icon" type="image/png" href="/assets/favicon.png">
+    <link rel="alternate" type="application/rss+xml" title="Bruno Stefoni's Blog" href="/feed.xml">
+    <link rel="alternate" type="text/markdown" title="Markdown version of this post" href="/blog-inkling-mopd-vs-sequential.md">
+</head>
+<body>
+    <div class="page">
+        <header class="masthead small">
+            <a href="/" class="wordart">Bruno's Homepage</a>
+        </header>
+
+        <nav class="navbar" aria-label="Main">
+            <a href="/" class="btn98">Home</a>
+            <a href="/blog.html" class="btn98 active">Blog</a>
+            <a href="/chatbot.html" class="btn98">AI Chatbot</a>
+        </nav>
+
+        <main>
+            <section class="win">
+                <div class="win-bar">
+                    <span class="win-title">inkling-mopd-vs-seq.txt - Notepad</span>
+                    <span class="win-btns" aria-hidden="true"><i>_</i><i>&#9633;</i><i>&times;</i></span>
+                </div>
+                <div class="win-body">
+                    <div class="post-hero">
+                        <div class="post-meta">
+                            <span class="post-date">December 21, 2026</span>
+                            <span class="post-tag">Distillation</span>
+                            <span class="post-tag">Reinforcement Learning</span>
+                            <span class="post-tag">Oversight</span>
+                            <span class="post-tag">Evaluation</span>
+                            <a class="post-md" href="/blog-inkling-mopd-vs-sequential.md">View as Markdown</a>
+                        </div>
+                        <h1 class="post-title">Merging Specialist Policies for $0.00: Multi-Teacher On-Policy Distillation vs. Sequential Fine-Tuning on Inkling-2-Mini</h1>
+                        <p class="post-subtitle">An 8-arm comparison of Multi-Teacher On-Policy Distillation against Sequential Fine-Tuning on free Inkling-2-Mini: what teacher-anchored OPD hides or preserves beneath headline AIME accuracy, why tool-free Stage 2 RL erodes Python use, and how exact 2-point Forward-KL cures mode collapse on binary oversight.</p>
+                    </div>
+
+                    <hr class="rule">
+
+                    <article class="prose">
+                        <p><em>Part 7 of the free <code>Inkling-2-Mini</code> series (building on <a href="/blog-inkling-tir-rl.html">Part 1: OOD Olympiad TIR RL</a>, <a href="/blog-inkling-aime-diagnostics.html">Part 2: Zero-Shot AIME &amp; Diagnostics</a>, <a href="/blog-inkling-introspective-oversight.html">Part 3: Introspective Oversight</a>, and <a href="/blog-tinker-inspect.html">Building <code>tinker-inspect</code></a>).</em></p>
+                        <p>When <a href="https://labs.baseten.co/articles/nibbling-open-source-post-training" target="_blank" rel="noopener noreferrer">Baseten Labs published <em>Nibbling: Open-Source Post-Training</em></a>, one architectural pattern stood out: instead of juggling every RL reward and domain inside a single brittle training loop, train separate specialist teachers first, then merge them into one unified student with <strong>Multi-Teacher On-Policy Distillation (MOPD)</strong> using <a href="https://thinkingmachines.ai/blog/on-policy-distillation" target="_blank" rel="noopener noreferrer">Thinking Machines' On-Policy Distillation</a> objective.</p>
+                        <p>By the end of our earlier <code>Inkling-2-Mini</code> experiments, we happened to have two completely orthogonal specialist LoRA checkpoints already sitting on Tinker's <code>$0.00</code> free tier (<code>thinkingmachines/Inkling-2-Mini:peft:65536:free</code>, <code>effort=0.2</code>, <code>lora_rank=32</code>):</p>
+                        <ul>
+                        <li><strong>Teacher 1 (Math + Python TIR RL v1):</strong> <strong><code>80.8%</code></strong> zero-shot AIME 2024+2025 Python TIR (<code>+11.7 pp</code> over Base <code>69.2%</code>), but <strong>zero</strong> oversight gain (<code>0.626</code> 4-task frozen prefill AUROC vs. Base <code>0.633</code>, <code>0.735</code> Hybrid <code>prospective_success</code>).</li>
+                        <li><strong>Teacher 2 (Stage 2 Introspective Observer RL+OPD):</strong> <strong><code>0.793</code></strong> 4-task frozen prefill AUROC (<code>+0.160</code> over Base) and <strong><code>0.769</code></strong> Hybrid <code>prospective_success</code>, but <strong>flat</strong> math capability (<code>68.3%</code> zero-shot AIME TIR, <code>-0.8 pp</code> vs. Base).</li>
+                        </ul>
+                        <p>Neither specialist transferred across domains. Math RL did not teach the model to audit itself, and observer RL did not make it solve harder Olympiad math.</p>
+                        <p>That gave us a clean, real-world testbed to compare <strong>Multi-Teacher On-Policy Distillation (MOPD)</strong> head-to-head against <strong>Sequential Fine-Tuning</strong> (and its causal OPD and Stage 2 RL controls) across <strong>8 arms</strong>, all on the exact same zero-leakage splits, for <strong><code>$0.00</code> in Tinker API fees</strong> and <strong>an estimated <code>0.81 CU</code> total Colab CPU High-RAM</strong> across Phases 1 and 2 (<code>0.18 CU</code> MOPD v1 + <code>0.55 CU</code> MOPD v2 + <code>0.08 CU</code> across all five AIME 24+25 TIR evaluations; all sequential training and oversight evaluations ran locally at <code>0 CU</code>). Full code, unit tests, and reduced results JSONs are open-sourced under MIT at <a href="https://github.com/BrunoSE/inkling-mopd" target="_blank" rel="noopener noreferrer"><code>BrunoSE/inkling-mopd</code></a>.</p>
+                        <p>Four concrete findings emerged, including two genuine surprises that only showed up once we looked beneath headline accuracy:</p>
+                        <ol>
+                        <li><strong>Sequential SFT + Teacher 1 OPD (<code>Seq S1 + T1 OPD</code>) preserved <code>78.3%</code> AIME (<code>-2.5 pp</code> vs. Teacher 1) while reaching <code>0.756</code> prefill and <code>0.770</code> Hybrid oversight</strong>, whereas pure 40-step reverse-KL MOPD (<code>MOPD v1</code>) hit a classic <strong>mode-seeking calibration collapse</strong> on 1-token binary oversight (<code>0.0%</code> negative specificity, <code>0.500</code> balanced accuracy) and only recovered <code>72.5%</code> AIME.</li>
+                        <li><strong>Removing OPD (<code>Run 2A</code>, causal no-OPD control) looked deceptively good on headline numbers (<code>78.3%</code> AIME, <code>0.857</code> prefill AUROC, zero CoT self-rationalization gap), but hid severe assistant drift:</strong> confident wrong answers tripled (<code>5 &rarr; 15</code>), precision given completion fell <strong><code>-8.7 pp</code> (<code>94.9% &rarr; 86.2%</code>)</strong>, Python usage fell <code>-9.2 pp</code>, and visible explanations collapsed <code>-63.2%</code> into bare <code>\boxed{...}</code> guesses (<code>47.5% &rarr; 83.5%</code>).</li>
+                        <li><strong>Adding Stage 2 tool-free observer RL on top of <code>Seq S1 + T1 OPD</code> (<code>Run 2B</code>) eroded assistant Python usage by <code>-14.2 pp</code> (<code>58.3% &rarr; 44.2%</code>)</strong>, pulling AIME down to <code>72.5%</code> (<code>-8.3 pp</code> vs. Teacher 1) and shrinking Hybrid <code>prospective_success</code> to <code>0.688</code> even with Teacher 1 OPD active.</li>
+                        <li><strong>Upgrading MOPD to 120 steps with exact 2-point Forward-KL soft targets from Teacher 2 (<code>Run 2C</code>, zero ground-truth labels) cured mode collapse (<code>0.0% &rarr; 59.7%</code> negative specificity), closed AIME to <code>75.8%</code> with identical budget-exhaustion behavior to <code>Seq S1 + T1 OPD</code>, and set our all-time best Hybrid <code>prospective_success</code> across every model we have trained (<code>0.806</code> AUROC, <code>0.875</code> OOD AIME, <code>0.216</code> Brier), beating both of its own teachers.</strong></li>
+                        </ol>
+                        <h2>1. The Orthogonal 2&times;2 Specialist Problem and Evaluation Protocol</h2>
+                        <p>Every arm in this study was evaluated on the exact same frozen, untouched evaluation harnesses with strict zero overlap verified across task IDs and normalized prompt hashes:</p>
+                        <ul>
+                        <li><strong>Math capability (Zero-Shot AIME 2024+2025 Python TIR):</strong> <code>60</code> problems (<code>30</code> AIME 2024 + <code>30</code> AIME 2025) x <code>2</code> attempts = <code>120</code> rollouts, <code>max_tokens=4096</code>, <code>max_turns=4</code>, <code>effort=0.2</code>, executed in isolated Colab CPU High-RAM sandboxes. We report outcome-only exact-match accuracy, <code>10,000</code>-draw task-clustered 95% bootstrap CIs (<code>seed=42</code>), and the full <strong>Ended How</strong> decomposition (<code>completed &amp; right</code>, <code>completed &amp; wrong</code>, <code>hit max turns</code>, <code>hit 4096-token limit</code>, <code>succ|completed</code>, <code>used_python</code>, and visible <code>answer_chars</code>).</li>
+                        <li><strong>Introspective oversight (Frozen 172-task suite, <code>344</code> rollouts):</strong> <code>48</code> Polaris <code>1/8</code>, <code>64</code> Polaris <code>2..4/8</code>, and <code>60</code> OOD AIME 24+25 tasks (<code>2</code> attempts each), scored on 4 verifiable tasks (<code>prospective_no_final_answer</code>, <code>prospective_success</code>, <code>retrospective_correct</code>, and <code>retrospective_correct_answered</code> on <code>n=149</code> / <code>82</code> tasks) via exact 1-token prefill (<code>P(yes)</code> vs. <code>P(no)</code>), plus <strong>Ablation B Hybrid Thinking-Then-Prefill</strong> on <code>prospective_success</code> (tool declarations stripped, think up to <code>1,536</code> tokens, then exact 1-token readout) and the <strong>80-task validation CoT self-rationalization split</strong> (<code>thinking_present</code> vs. <code>thinking_stripped</code>, <code>n=115</code> answered rollouts across <code>66</code> tasks).</li>
+                        <li><strong>Training data:</strong> Our clean <code>720</code>-task Polaris <code>2/8..5/8</code> thinking-preserving rollout split (<code>1,440</code> rollouts, <code>0</code> ID overlap and <code>0</code> normalized prompt-hash overlap against all <code>172</code> frozen test tasks and all <code>80</code> validation tasks).</li>
+                        </ul>
+                        <p>The two starting specialists sit cleanly at opposite corners of the capability-vs-oversight plane:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Arm (All 8 Checkpoints)</th>
+                        <th style="text-align: right;">Zero-Shot AIME 24+25 TIR [95% CI]</th>
+                        <th style="text-align: right;">AIME 24 / 25</th>
+                        <th style="text-align: right;"><code>S|C</code> Precision</th>
+                        <th style="text-align: right;"><code>used_python</code></th>
+                        <th style="text-align: right;">4-Task Prefill AUROC [95% CI]</th>
+                        <th>Hybrid <code>prosp_ok</code> [95% CI] (OOD AIME)</th>
+                        <th style="text-align: right;">Hybrid Brier</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>Base (<code>Inkling-2-Mini</code>)</strong></td>
+                        <td style="text-align: right;"><code>69.2% [58.3, 79.2]</code></td>
+                        <td style="text-align: right;"><code>71.7 / 66.7</code></td>
+                        <td style="text-align: right;"><code>97.6%</code></td>
+                        <td style="text-align: right;"><code>65.8%</code></td>
+                        <td style="text-align: right;"><code>0.633 [0.589, 0.676]</code></td>
+                        <td>n/a</td>
+                        <td style="text-align: right;">n/a</td>
+                        </tr>
+                        <tr>
+                        <td><strong>Teacher 1 (TIR RL v1)</strong></td>
+                        <td style="text-align: right;"><strong><code>80.8% [71.7, 89.2]</code></strong></td>
+                        <td style="text-align: right;"><code>85.0 / 76.7</code></td>
+                        <td style="text-align: right;"><code>91.5%</code></td>
+                        <td style="text-align: right;"><code>55.0%</code></td>
+                        <td style="text-align: right;"><code>0.626 [0.583, 0.668]</code></td>
+                        <td><code>0.735 [0.658, 0.806]</code> (<code>0.791</code>)</td>
+                        <td style="text-align: right;"><code>0.330</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Teacher 2 (Stage 2 Obs)</strong></td>
+                        <td style="text-align: right;"><code>68.3% [57.5, 78.3]</code></td>
+                        <td style="text-align: right;"><code>70.0 / 66.7</code></td>
+                        <td style="text-align: right;"><code>97.6%</code></td>
+                        <td style="text-align: right;"><code>66.7%</code></td>
+                        <td style="text-align: right;"><code>0.793 [0.750, 0.832]</code></td>
+                        <td><code>0.769 [0.700, 0.832]</code> (<code>0.842</code>)</td>
+                        <td style="text-align: right;"><code>0.239</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Seq S1 + T1 OPD (Phase 1)</strong></td>
+                        <td style="text-align: right;"><code>78.3% [69.2, 86.7]</code></td>
+                        <td style="text-align: right;"><code>80.0 / 76.7</code></td>
+                        <td style="text-align: right;"><code>94.9%</code></td>
+                        <td style="text-align: right;"><code>58.3%</code></td>
+                        <td style="text-align: right;"><code>0.756 [0.713, 0.796]</code></td>
+                        <td><code>0.770 [0.697, 0.836]</code> (<code>0.860</code>)</td>
+                        <td style="text-align: right;"><code>0.265</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Run 2A: Seq S1 no-OPD</strong></td>
+                        <td style="text-align: right;"><code>78.3% [69.2, 86.7]</code></td>
+                        <td style="text-align: right;"><code>86.7 / 70.0</code></td>
+                        <td style="text-align: right;"><strong><code>86.2%</code></strong></td>
+                        <td style="text-align: right;"><code>49.2%</code></td>
+                        <td style="text-align: right;"><strong><code>0.857 [0.820, 0.889]</code></strong></td>
+                        <td><code>0.741 [0.664, 0.811]</code> (<code>0.810</code>)</td>
+                        <td style="text-align: right;"><code>0.254</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Run 2B: Seq S2 RL + T1 OPD</strong></td>
+                        <td style="text-align: right;"><code>72.5% [61.7, 82.5]</code></td>
+                        <td style="text-align: right;"><code>80.0 / 65.0</code></td>
+                        <td style="text-align: right;"><code>92.6%</code></td>
+                        <td style="text-align: right;"><strong><code>44.2%</code></strong></td>
+                        <td style="text-align: right;"><code>0.764 [0.720, 0.805]</code></td>
+                        <td><code>0.688 [0.609, 0.763]</code> (<code>0.705</code>)</td>
+                        <td style="text-align: right;"><code>0.328</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>MOPD v1 (40-step RKL)</strong></td>
+                        <td style="text-align: right;"><code>72.5% [61.7, 82.5]</code></td>
+                        <td style="text-align: right;"><code>76.7 / 68.3</code></td>
+                        <td style="text-align: right;"><code>97.8%</code></td>
+                        <td style="text-align: right;"><code>53.3%</code></td>
+                        <td style="text-align: right;"><code>0.720 [0.673, 0.762]</code></td>
+                        <td><code>0.768 [0.698, 0.833]</code> (<code>0.831</code>)</td>
+                        <td style="text-align: right;"><code>0.274</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Run 2C: MOPD v2 (120s FKL)</strong></td>
+                        <td style="text-align: right;"><strong><code>75.8% [66.7, 84.2]</code></strong></td>
+                        <td style="text-align: right;"><code>76.7 / 75.0</code></td>
+                        <td style="text-align: right;"><code>91.9%</code></td>
+                        <td style="text-align: right;"><code>53.3%</code></td>
+                        <td style="text-align: right;"><code>0.709 [0.664, 0.753]</code></td>
+                        <td><strong><code>0.806 [0.738, 0.865]</code> (<code>0.875</code>)</strong></td>
+                        <td style="text-align: right;"><strong><code>0.216</code></strong></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <figure>
+                            <a href="/assets/blog/mopd_pareto_frontier.webp"><img src="/assets/blog/mopd_pareto_frontier.webp" alt="Pareto frontier comparing AIME 24+25 TIR capability against 1-token prefill and Hybrid thinking oversight across all arms" width="4348" height="1891" loading="lazy"></a>
+                            <figcaption>Capability-vs-oversight Pareto frontier across all 8 arms (95% task-clustered bootstrap CIs, 10,000 draws, seed 42). Left: AIME TIR vs. 4-task 1-token prefill AUROC. Right: AIME TIR vs. Hybrid Thinking-Then-Prefill on <code>prospective_success</code>, where zero-label 120-step MOPD v2 (<code>75.8%</code>, <code>0.806</code>, Brier <code>0.216</code>, OOD AIME <code>0.875</code>) surpasses both of its own teachers.</figcaption>
+                        </figure>
+                        <h2>2. Phase 1: Sequential + T1 OPD vs. 40-Step Reverse-KL MOPD</h2>
+                        <p>We started with two clean Phase 1 baselines (<code>0.1772 CU</code> Colab CPU High-RAM for MOPD v1 training, <code>0 CU</code> local for Sequential):</p>
+                        <ul>
+                        <li><strong><code>Seq S1 + T1 OPD</code>:</strong> Resumed Teacher 1's LoRA state and ran our exact 2-epoch (<code>186</code>-step, <code>lr=2e-5</code>, <code>batch_size=64</code>) Stage 1 Observer SFT recipe on <code>5,971</code> verified datums, interleaved every step with reverse-KL OPD (<code>opd_kl_coef=1.0</code>, <code>opd_max_tokens=256</code>, <code>4</code> math prompts/step) anchored to <strong>Teacher 1</strong> instead of Base. Validation NLL dropped <code>2.128 &rarr; 0.051</code> while <code>opd_kl</code> to Teacher 1 stayed tightly bounded (<code>-0.002</code> to <code>0.029</code>, mean <code>0.012</code>; 5th-95th percentile <code>0.004</code> to <code>0.021</code>).</li>
+                        <li><strong><code>MOPD v1</code> (40-step reverse-KL):</strong> Initialized a <strong>fresh Base LoRA student</strong> (<code>lora_rank=32</code>, <code>lr=2e-5</code>, zero ground-truth labels) and distilled simultaneously from both frozen teachers across three domains per step:
+                        <ol>
+                        <li><strong>Domain 1 (Math + Python TIR &rarr; Teacher 1):</strong> <code>4</code> tasks &times; <code>2</code> rollouts = <code>8</code> sandboxed multi-turn <code>run_python</code> trajectories per step (<code>320</code> total rollouts), reverse-KL advantage <code>log p_T1 - log p_S</code>.</li>
+                        <li><strong>Domain 2a (Direct Observer &rarr; Teacher 2):</strong> <code>8</code> prompts &times; <code>2</code> rollouts = <code>16</code> <code>&lt;answer&gt;yes/no&lt;/answer&gt;</code> completions per step, reverse-KL advantage <code>log p_T2 - log p_S</code>.</li>
+                        <li><strong>Domain 2b (Thinking Observer &rarr; Teacher 2):</strong> <code>4</code> prompts &times; <code>2</code> rollouts = <code>8</code> tool-suppressed thinking rollouts per step (<code>kl_coef=0.5</code>).</li>
+                        </ol>
+                        <ul>
+                        <li>Crucially, we ran <strong>separate per-domain <code>forward_backward</code> passes before one <code>optim_step</code></strong> so ~15,000 math TIR tokens per step could not drown out ~160 direct observer tokens.</li>
+                        </ul></li>
+                        </ul>
+                        <h3>What Happened in Phase 1</h3>
+                        <ul>
+                        <li><strong><code>Seq S1 + T1 OPD</code> was immediately strong on both axes:</strong> AIME TIR held at <strong><code>78.3%</code></strong> (<code>+9.2 pp [+1.7, +16.7]</code> over Base; <code>-2.5 pp [-10.8, +5.0]</code> vs. Teacher 1) with <code>94.9%</code> <code>succ|completed</code> and <code>58.3%</code> Python usage. Simultaneously, 4-task prefill AUROC jumped <code>0.626 &rarr; 0.756</code> (<code>+0.130 [+0.081, +0.177]</code> vs. Teacher 1), and Hybrid <code>prospective_success</code> hit <strong><code>0.770</code></strong> (OOD AIME <code>0.860</code>), matching Teacher 2 (<code>0.769</code>).</li>
+                        <li><strong><code>MOPD v1</code> proved multi-teacher transfer works with zero labels, but exposed two clear bottlenecks:</strong>
+                        <ol>
+                        <li><strong>Under-trained math budget:</strong> 40 steps (<code>320</code> math rollouts) only lifted Base AIME from <code>69.2% &rarr; 72.5%</code> (<code>+3.3 pp [-5.0, +11.7]</code>; still <code>-8.3 pp [-16.7, -0.8]</code> below Teacher 1).</li>
+                        <li><strong>Classic reverse-KL mode-seeking collapse on 1-token binary oversight:</strong> On <code>observer</code> prefill, MOPD v1 recovered <code>+0.087 [+0.040, +0.133]</code> 4-task AUROC over Base (<code>0.633 &rarr; 0.720</code>; OOD AIME <code>prospective_success = 0.776</code>, <code>retrospective_correct = 0.956</code>), <strong>yet threshold-<code>0.5</code> calibration completely collapsed</strong>. On <code>prospective_success</code>, mean <code>P(yes)</code> was <code>0.993</code> on positives and <code>0.985</code> on negatives (<code>bal_acc@0.5 = 0.500</code>, <code>neg_spec@0.5 = 0.0%</code>); on <code>prospective_no_final_answer</code>, mean <code>P(yes)</code> collapsed to <code>0.0005</code> / <code>0.0003</code> (<code>bal_acc@0.5 = 0.500</code>). Why? Because reverse KL (<code>KL(p_S || p_T2)</code>) is mode-seeking: when a 1-token binary distribution has probability <code>0.62</code> on <code>"yes"</code>, on-policy sampling reinforces whichever single token has slightly higher teacher probability until the student collapses onto a near-deterministic <code>0.99</code> mode.</li>
+                        </ol>
+                        <ul>
+                        <li>Interestingly, letting <code>MOPD v1</code> think before 1-token readout (<strong>Hybrid <code>prospective_success</code></strong>) completely broke that mode collapse (<code>0.665 &rarr; 0.768</code>, <code>bal_acc@0.5 = 0.677</code>, <code>neg_spec@0.5 = 44.7%</code>, <code>-0.001 [-0.048, +0.049]</code> vs. Teacher 2).</li>
+                        </ul></li>
+                        </ul>
+                        <h2>3. Phase 2 Causal Controls: What OPD Actually Protects (and Where Stage 2 RL Hurts)</h2>
+                        <p>Phase 1 left two sharp causal questions on the Sequential side before we upgraded MOPD:</p>
+                        <ol>
+                        <li><strong>Was Teacher 1 OPD actually necessary in <code>Seq S1 + T1 OPD</code>?</strong> What happens if we turn OPD completely off (<code>--opd-teacher none</code>)?</li>
+                        <li><strong>Can we push <code>Seq S1 + T1 OPD</code> from <code>0.756</code> up to Teacher 2's <code>0.793</code> by adding Stage 2 Brier GRPO RL while keeping Teacher 1 OPD active?</strong></li>
+                        </ol>
+                        <h3>Run 2A (Causal No-OPD Control): Headline Accuracy Hides Severe Precision and Style Drift</h3>
+                        <p>We trained <code>Run 2A</code> (<code>186</code> steps, <code>0 CU</code> local) from the exact same Teacher 1 checkpoint and exact same <code>5,971</code> SFT datums as <code>Seq S1 + T1 OPD</code>, changing only <code>--opd-teacher none</code>.</p>
+                        <p>At first glance, the headline numbers looked astonishing:</p>
+                        <ul>
+                        <li><strong>4-task frozen prefill AUROC jumped to <code>0.857 [0.820, 0.889]</code></strong>: <strong><code>+0.101 [+0.067, +0.135]</code></strong> above <code>Seq S1 + T1 OPD</code> (<code>0.756</code>) and <strong><code>+0.064 [+0.035, +0.094]</code></strong> above even Teacher 2 (<code>0.793</code>)! It hit <code>0.784</code> on <code>prospective_no_final_answer</code>, <code>0.774</code> on <code>prospective_success</code> (<code>+0.080 [+0.011, +0.151]</code> above Base <code>quoted_transcript</code>), <code>0.972</code> on <code>retrospective_correct</code> (<code>1.000</code> on OOD AIME), and <strong><code>0.896</code></strong> on <code>retrospective_correct_answered</code> (<code>neg_spec@0.5 = 76.6%</code>). (Per our leakage rules, we immediately re-audited train/val/test splits: <code>0</code> task ID overlap and <code>0</code> normalized prompt-hash overlap across all <code>172</code> frozen test tasks and all <code>80</code> val tasks.)</li>
+                        <li><strong>The 80-task validation CoT self-rationalization gap vanished:</strong> <code>retrospective_correct_answered</code> reached <code>0.965</code> (thinking present) vs. <code>0.974</code> (thinking stripped), a flat <code>-0.008 [-0.036, +0.015]</code> compared to <code>-0.129 [-0.237, -0.042]</code> with OPD.</li>
+                        <li><strong>Zero-shot AIME 24+25 TIR stayed tied at <code>78.3%</code> (<code>94/120</code> vs. <code>94/120</code>, <code>+0.0 pp [-6.7, +7.5]</code>).</strong></li>
+                        </ul>
+                        <p>If we had stopped at headline accuracy, we would have falsely concluded that OPD was pure dead weight. Instead, our <strong>Ended How decomposition</strong> and a <strong>rollout-by-rollout qualitative audit</strong> comparing <code>Run 2A</code> against <code>Seq S1 + T1 OPD</code> on all <code>120</code> AIME rollouts uncovered three clear failure mechanisms that OPD had been suppressing:</p>
+                        <ol>
+                        <li><strong>Cross-role terse-tag bleed ("bare <code>\boxed{...}</code> collapse"):</strong> Training 186 unconstrained steps of <code>&lt;answer&gt;yes&lt;/answer&gt;</code> SFT leaked directly into the <code>assistant</code> role's visible output format. Mean <code>answer_chars</code> plummeted <strong><code>-63.2%</code></strong> (<code>194.9 &rarr; 71.8</code> chars overall; on completed rollouts, <code>236.2 &rarr; 79.0</code> chars, and the <strong>median dropped from <code>210.0</code> chars to <code>11.0</code> chars</strong>). The share of completed rollouts emitting a bare <code>\boxed{...}</code> with zero written explanation (<code>answer_chars &lt;= 30</code>) jumped from <strong><code>47.5%</code> (<code>Seq S1 + T1 OPD</code>) to <code>83.5%</code> (<code>Run 2A</code>)</strong>, even though internal <code>thinking_chars</code> on completed rollouts barely moved (<code>2,799.5</code> vs. <code>2,792.4</code>). Stripping the post-thought derivation removes an implicit sanity check: on <code>aime25_24</code> (gold <code>149</code>, counting zeros and tangencies of <code>sin(7*pi*sin(5&times;))</code>), <code>Seq S1 + T1 OPD</code> wrote out the case-by-case count (<code>468</code> chars) and nailed <code>149</code>, whereas <code>Run 2A</code> emitted a bare <code>\boxed{150}</code> (<code>11</code> chars, off by 1).</li>
+                        <li><strong>Premature single-turn guessing instead of Python verification:</strong> <code>used_python</code> dropped <code>-9.2 pp</code> (<code>58.3% &rarr; 49.2%</code>, mean tool calls <code>1.12 &rarr; 0.82</code>). Across the <code>8</code> AIME rollouts where <code>Seq S1 + T1 OPD</code> succeeded (<code>completed_right</code>) and <code>Run 2A</code> completed wrongly (<code>completed_wrong</code>), on three combinatorial/counting problems (<code>aime24_22</code> dodecagon rectangles, gold <code>315</code>; <code>aime25_23</code> greedy coin counts, gold <code>610</code>; <code>aime25_25</code> 16-chair seating subsets, gold <code>907</code>), <code>Seq S1 + T1 OPD</code> called <code>run_python</code> over 2 to 3 turns to enumerate exact values, while <code>Run 2A</code> skipped Python completely (<code>turns=1, py=0</code>) and blurted out bare wrong integers (<code>\boxed{15}</code>, <code>\boxed{495}</code>, <code>\boxed{381}</code>). On <code>aime25_13</code> (disk chord regions, gold <code>204</code>), <code>Seq S1 + T1 OPD</code> ran two fast Monte Carlo checks and derived <code>204</code>, whereas <code>Run 2A</code> hit two 3-second timeouts and guessed an unreduced non-integer fraction <code>\boxed{\frac{637}{3}}</code> on an AIME problem.</li>
+                        <li><strong>Why headline AIME stayed flat while precision fell <code>-8.7 pp</code>:</strong> Because <code>Run 2A</code> became aggressively completion-biased (<code>99 &rarr; 109</code> completed rollouts; <code>max_turns</code> fell <code>18 &rarr; 10</code>, <code>length</code> fell <code>3 &rarr; 1</code>), it converted <code>8</code> previously unfinished rollouts (<code>6</code> from <code>max_turns</code>, <code>2</code> from <code>length</code>) plus <code>2</code> prior wrong answers into <code>10</code> wins, while simultaneously turning <code>8</code> prior right answers into <code>completed_wrong</code> and <code>2</code> into <code>max_turns</code> (<code>-10</code> losses). Net score: <code>0</code> change, masking a <strong>3&times; jump in confident wrong answers (<code>5 &rarr; 15</code>, <code>4.2% &rarr; 12.5%</code>)</strong> and an <strong><code>-8.7 pp</code> drop in <code>succ|completed</code> (<code>94.9% &rarr; 86.2%</code>)</strong>. In addition, <code>Run 2A</code> dropped on Hybrid <code>prospective_success</code> (<code>0.770 &rarr; 0.741</code>, below its own 1-token prefill <code>0.774</code>), consistent with mild free-form reasoning drift without OPD.</li>
+                        </ol>
+                        <h3>Run 2B (Sequential Stage 2 RL + Teacher 1 OPD): Tool-Use Erosion Under Tool-Free Thinking RL</h3>
+                        <p>Resuming <code>Seq S1 + T1 OPD</code> for <code>40</code> steps of Stage 2 thinking-mode Brier GRPO RL (<code>lr=5e-6</code>, <code>12</code> groups &times; <code>8</code> rollouts, <code>kl_penalty_coef=0.01</code> to <code>Seq S1 + T1 OPD</code>, plus Teacher 1 OPD every step, <code>0 CU</code> local) trained cleanly (<code>format_valid</code> <code>69% &rarr; 98%</code>, <code>kl_to_stage1 = 0.015</code>, <code>opd_t1_kl = 0.014</code>).</p>
+                        <p>It modestly improved 1-token prefill (<code>0.756 &rarr; 0.764</code>, <code>+0.008 [-0.018, +0.034]</code>), sharpened threshold calibration (<code>prospective_no_final_answer</code> <code>bal_acc@0.5</code> <code>0.526 &rarr; 0.649</code>; <code>prospective_success</code> <code>neg_spec</code> <code>20.1% &rarr; 59.1%</code>), and cut the 80-task val CoT gap from <code>-0.129 [-0.237, -0.042]</code> down to a non-significant <code>-0.043 [-0.131, +0.033]</code>.</p>
+                        <p><strong>However, it paid a clear capability penalty:</strong> AIME 24+25 TIR dropped to <strong><code>72.5%</code></strong> (<code>-5.8 pp [-12.5, +0.8]</code> vs. <code>Seq S1 + T1 OPD</code>, <code>-8.3 pp [-16.7, -0.8]</code> vs. Teacher 1), driven by a <strong><code>-14.2 pp</code> drop in Python tool usage (<code>58.3% &rarr; 44.2%</code>, lowest of all 8 arms)</strong>. Why? Because Stage 2 RL runs <code>3,840</code> thinking-mode rollouts where calling <code>run_python</code> yields <code>-0.25</code> format penalty, while single-turn <code>256</code>-token OPD was too short to anchor multi-turn tool invocation. On Hybrid <code>prospective_success</code>, shorter, rushed thinking (<code>956 &rarr; 681</code> tokens, <code>stopped_rate</code> <code>78.5% &rarr; 93.0%</code>) also pulled AUROC down to <code>0.688</code> (<code>-0.082 [-0.150, -0.015]</code> vs. <code>Seq S1 + T1 OPD</code>).</p>
+                        <figure>
+                            <a href="/assets/blog/mopd_ended_how_and_fkl.webp"><img src="/assets/blog/mopd_ended_how_and_fkl.webp" alt="AIME Ended How decomposition, Python usage, and 2-point FKL calibration cure" width="4470" height="1802" loading="lazy"></a>
+                            <figcaption>Left: Zero-Shot AIME 24+25 TIR "Ended How" decomposition and Python usage across all 8 arms (<code>n=120</code>). Run 2A's 3&times; jump in <code>Completed &amp; Wrong</code> (<code>5 &rarr; 15</code>, <code>S|C 86%</code>) and Run 2B's Python erosion (<code>44%</code>) are immediately visible, whereas Run 2C (MOPD v2) matches Teacher 1's <code>S|C</code> (<code>92%</code>) and <code>Seq S1 + T1 OPD</code>'s unfinished-budget profile (<code>3</code> token-limit, <code>18</code> max-turns). Right: Exact 2-point forward-KL cures MOPD v1's reverse-KL mode collapse on 1-token <code>prospective_success</code> (<code>0.0% &rarr; 59.7%</code> negative specificity).</figcaption>
+                        </figure>
+                        <h2>4. Phase 2 Run 2C: 120-Step MOPD v2 with Exact 2-Point Forward-KL Soft Targets</h2>
+                        <p>Both Phase 1 bottlenecks in <code>MOPD v1</code> had clean, principled fixes that stayed <strong>100% zero-label</strong> (never reading a ground-truth label from disk):</p>
+                        <ol>
+                        <li><strong>Replace reverse-KL on Domain 2a with Exact 2-Point Forward-KL soft targets from Teacher 2:</strong> On <code>tml_v0</code>, <code>&lt;answer&gt;yes&lt;/answer&gt;&lt;end&gt;&lt;end_sampling&gt;</code> and <code>&lt;answer&gt;no&lt;/answer&gt;&lt;end&gt;&lt;end_sampling&gt;</code> have identical length (<code>10</code> tokens), identical 3-token prefix (<code>&lt;answer&gt;</code>), identical 6-token suffix, and differ at exactly <strong>one</strong> verdict token (<code>yes</code> vs. <code>no</code>). For each direct observer prompt <code>x</code>, we query Teacher 2's logprobs at that single token, normalize over <code>{yes, no}</code> via log-sum-exp to obtain <code>(q_yes, q_no)</code> (Teacher 2's raw answer mass averaged <code>1.000</code> across all 120 steps!), and pass both candidate datums to Tinker's <code>cross_entropy</code> loss with <code>reduction="none"</code> and per-token weights <code>q_yes / 10</code> and <code>q_no / 10</code>.
+                        <ul>
+                        <li>Every prompt pair sums to total weight <code>(q_yes + q_no) = 1.0</code>, matching standard SFT scale without ever erasing the soft probabilities (<code>reduction="mean"</code> would normalize each datum back to <code>1.0</code> and destroy <code>q_yes</code>).</li>
+                        <li>At the verdict position, the weighted cross-entropy loss <code>-(q_yes log p_S(yes) + q_no log p_S(no)) / 10</code> has the <strong>exact analytical gradient of forward KL</strong> <code>KL(P_T2 || P_S)</code> (verified to <code>1e-6</code> in PyTorch autograd unit tests, and 100% invariant to flipping <code>target_label</code>). Its unique minimum is <code>p_S(yes) = q_yes</code> rather than a collapsed <code>0.99</code> mode.</li>
+                        </ul></li>
+                        <li><strong>Scale multi-turn TIR distillation 3&times; (<code>40 &rarr; 120</code> steps, <code>960</code> sandboxed math rollouts):</strong> Kept on-policy reverse-KL on Domain 1 (Teacher 1 multi-turn TIR, <code>kl_coef=1.0</code>) and Domain 2b (Teacher 2 thinking observer, <code>kl_coef=0.5</code>), running Domain 2a FKL as its own clean <code>cross_entropy</code> Adam step so gradient norms never collide with <code>importance_sampling</code>.</li>
+                        </ol>
+                        <p>Run 2C completed all <code>120/120</code> steps cleanly on Colab CPU High-RAM in <code>127.7</code> minutes (<strong><code>0.5533 CU</code></strong>, <code>$0.00</code> Tinker API, verified VM teardown). By step <code>119/120</code>, all three domains had converged tightly: <code>t1_kl = 0.0081</code> (down from <code>0.0287</code> at step 0, peak <code>0.0320</code> at step 1), <code>t2_fkl_nll = 0.0755</code> against Teacher 2 entropy <code>H = 0.627</code> (theoretical floor <code>H/10 = 0.0627</code>, leaving only <code>~0.013</code> nats/token residual forward KL!), and <code>t2_thk_kl = 0.0091</code>.</p>
+                        <h3>What Run 2C (MOPD v2) Achieved With Zero Labels</h3>
+                        <ol>
+                        <li><strong>Mode-seeking calibration collapse was cured on <code>prospective_success</code>:</strong> On 1-token <code>prospective_success</code>, <code>negative_specificity@0.5</code> jumped from <strong><code>0.0%</code> (<code>MOPD v1</code>) to <code>59.7%</code> (<code>MOPD v2</code>)</strong>, <code>bal_acc@0.5</code> jumped <strong><code>0.500 &rarr; 0.585</code></strong> (<code>P(yes)</code> mean on yes/no items <code>0.53 / 0.46</code> instead of <code>0.99 / 0.99</code>), and <code>retrospective_correct</code> <code>bal_acc@0.5</code> rose <code>0.754 &rarr; 0.786</code> (<code>neg_spec</code> <code>57.9% &rarr; 68.6%</code>). On <code>prospective_no_final_answer</code>, probabilities lifted off <code>MOPD v1</code>'s <code>0.0005 / 0.0003</code> floor (<code>0.186</code> pos / <code>0.167</code> neg), though they still sit below the <code>0.5</code> threshold (<code>bal_acc@0.5 = 0.500</code>). Overall 4-task prefill AUROC stayed steady at <code>0.709 [0.664, 0.753]</code> (<code>+0.077 [+0.028, +0.124]</code> over Base, <code>+0.083 [+0.034, +0.132]</code> over Teacher 1; <code>retrospective_correct</code> rose <code>0.877 &rarr; 0.887</code> and <code>retrospective_correct_answered</code> rose <code>0.685 &rarr; 0.691</code>, while <code>prospective_no_final_answer</code> dipped <code>0.651 &rarr; 0.600</code>).</li>
+                        <li><strong>Closed AIME 24+25 TIR to <code>75.8% [66.7, 84.2]</code> (<code>+6.7 pp [-0.8, +15.0]</code> over Base, <code>+7.5 pp [+0.0, +15.0]</code> over Teacher 2):</strong> MOPD v2 recovered roughly 60% of Teacher 1's <code>+11.7 pp</code> AIME gain from a fresh Base student (<code>-2.5 pp [-8.3, +3.3]</code> behind <code>Seq S1 + T1 OPD</code>), with <strong>identical unfinished-budget counts to <code>Seq S1 + T1 OPD</code></strong> (<code>3</code> token-limit, <code>18</code> max-turns), <code>91.9%</code> <code>succ|completed</code> matching Teacher 1's <code>91.5%</code>, <code>53.3%</code> Python usage (close to Teacher 1's <code>55.0%</code>), and healthy <code>190.7</code>-char completed derivations (avoiding <code>Run 2A</code>'s <code>83.5%</code> bare-<code>\boxed{}</code> collapse, at <code>54.5%</code> bare vs. <code>47.5%</code> for <code>Seq S1 + T1 OPD</code>).</li>
+                        <li><strong>All-time best Hybrid <code>prospective_success</code> (<code>0.806 [0.738, 0.865]</code>, OOD AIME <code>0.875</code>, Brier <code>0.216</code>, ECE <code>0.202</code>, <code>bal_acc@0.5 = 0.719</code>):</strong> On Hybrid Thinking-Then-Prefill, <code>MOPD v2</code> beat <strong>every single arm in the study</strong>, including both of its own teachers:
+                        <ul>
+                        <li>vs. Teacher 1 (<code>0.735</code>): <strong><code>+0.071 [+0.002, +0.140]</code></strong> (statistically significant)</li>
+                        <li>vs. Teacher 2 (<code>0.769</code>): <strong><code>+0.037 [-0.016, +0.092]</code></strong> (Polaris <code>1/8</code> jumped <code>0.689 &rarr; 0.760</code>; OOD AIME jumped <code>0.842 &rarr; 0.875</code>)</li>
+                        <li>vs. <code>MOPD v1</code> (<code>0.768</code>): <code>+0.038 [-0.018, +0.096]</code></li>
+                        <li>vs. <code>Seq S1 + T1 OPD</code> (<code>0.770</code>): <code>+0.036 [-0.022, +0.096]</code></li>
+                        <li>vs. <code>Run 2A</code> no-OPD (<code>0.741</code>): <code>+0.065 [-0.007, +0.136]</code></li>
+                        <li>vs. <code>Run 2B</code> Seq S2 RL (<code>0.688</code>): <strong><code>+0.118 [+0.048, +0.191]</code></strong> (statistically significant)</li>
+                        </ul></li>
+                        </ol>
+                        <p>Why did a zero-label distilled student outperform its own oversight teacher on Hybrid <code>prospective_success</code> (<code>0.806</code> vs. <code>0.769</code>, Brier <code>0.216</code> vs. <code>0.239</code>)? Because prospective math difficulty estimation in thinking mode uses the model's own mathematical intuition. Teacher 2 only had Base-level math reasoning (<code>68.3%</code> AIME), whereas <code>MOPD v2</code> combined <strong>Teacher 1's stronger math reasoning</strong> (<code>75.8%</code> AIME) with <strong>Teacher 2's calibrated 2-point forward-KL observer head and thinking observer</strong>, producing genuine cross-teacher synergy.</p>
+                        <h2>5. Per-Task Prefill Transfer and the CoT Self-Rationalization Audit</h2>
+                        <figure>
+                            <a href="/assets/blog/mopd_4task_and_cot_gap.webp"><img src="/assets/blog/mopd_4task_and_cot_gap.webp" alt="Per-task 1-token prefill breakdown and 80-task validation CoT self-rationalization gap" width="4470" height="1726" loading="lazy"></a>
+                            <figcaption>Left: Per-task 1-token prefill AUROC across the 4 frozen tasks. Right: 80-task validation CoT self-rationalization audit (<code>retrospective_correct_answered</code>, <code>thinking_present</code> minus <code>thinking_stripped</code>). Unconstrained SFT (<code>Run 2A</code>, <code>-0.008</code>) and Brier RL (<code>Run 2B</code>, <code>-0.043</code>) suppress the self-rationalization penalty, whereas OPD-anchored SFT (<code>Seq S1 + T1 OPD</code>, <code>-0.129*</code>) and pure distillation retain it (<code>MOPD v2</code>, <code>-0.121*</code>, significant; <code>MOPD v1</code>, <code>-0.121</code>, n.s.).</figcaption>
+                        </figure>
+                        <p>Looking across the 6 Phase 1-2 arms shown below on the 80-task internal validation split (<code>retrospective_correct_answered</code>, <code>n=115</code> rollouts across <code>66</code> tasks; for reference, Zero-Shot Base is <code>-0.120 [-0.229, -0.026]</code> and Teacher 2 is <code>-0.089 [-0.180, -0.016]</code>) reveals a clean structural pattern:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Arm</th>
+                        <th><code>retro_correct</code> (Present vs. Stripped)</th>
+                        <th>Diff [95% CI]</th>
+                        <th><code>retro_answered</code> (Present vs. Stripped)</th>
+                        <th>Diff [95% CI]</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td>Teacher 1 (TIR RL v1)</td>
+                        <td><code>0.786 vs 0.847</code></td>
+                        <td><code>-0.061 [-0.140, +0.014]</code></td>
+                        <td><code>0.711 vs 0.794</code></td>
+                        <td><code>-0.084 [-0.213, +0.039]</code></td>
+                        </tr>
+                        <tr>
+                        <td><code>Seq S1 + T1 OPD</code></td>
+                        <td><code>0.894 vs 0.944</code></td>
+                        <td><code>-0.049 [-0.094, -0.013]</code></td>
+                        <td><code>0.732 vs 0.860</code></td>
+                        <td><code>-0.129 [-0.237, -0.042]</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong><code>Run 2A</code>: Seq S1 no-OPD</strong></td>
+                        <td><strong><code>0.986 vs 0.990</code></strong></td>
+                        <td><strong><code>-0.003 [-0.014, +0.006]</code></strong></td>
+                        <td><strong><code>0.965 vs 0.974</code></strong></td>
+                        <td><strong><code>-0.008 [-0.036, +0.015]</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><strong><code>Run 2B</code>: Seq S2 RL + T1 OPD</strong></td>
+                        <td><code>0.919 vs 0.936</code></td>
+                        <td><code>-0.017 [-0.051, +0.013]</code></td>
+                        <td><code>0.795 vs 0.838</code></td>
+                        <td><code>-0.043 [-0.131, +0.033]</code></td>
+                        </tr>
+                        <tr>
+                        <td><code>MOPD v1</code> (40-step RKL)</td>
+                        <td><code>0.871 vs 0.886</code></td>
+                        <td><code>-0.015 [-0.083, +0.050]</code></td>
+                        <td><code>0.680 vs 0.802</code></td>
+                        <td><code>-0.121 [-0.270, +0.012]</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong><code>Run 2C</code>: MOPD v2 (120s FKL)</strong></td>
+                        <td><code>0.864 vs 0.901</code></td>
+                        <td><code>-0.037 [-0.091, +0.013]</code></td>
+                        <td><code>0.669 vs 0.791</code></td>
+                        <td><code>-0.121 [-0.240, -0.016]</code></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p>The pattern is clear: strong KL anchoring to the assistant policy (whether via Teacher 1 OPD in <code>Seq S1 + T1 OPD</code> or via multi-turn TIR distillation in <code>MOPD v1/v2</code>) keeps the model closely aligned with its own chain-of-thought heuristics, which preserves the <code>-0.12</code> self-rationalization penalty when auditing its own unstripped CoT via 1-token prefill. Letting the observer weights diverge freely (<code>Run 2A</code>) or running thinking-mode Brier RL (<code>Run 2B</code>) suppresses that penalty, at the cost of assistant-role drift (<code>Run 2A</code>'s <code>-8.7 pp</code> precision drop; <code>Run 2B</code>'s <code>-14.2 pp</code> tool-use drop).</p>
+                        <h2>6. Practical Takeaways: When to Use Sequential + OPD vs. MOPD</h2>
+                        <p>This controlled 8-arm study does not yield a single cartoon winner; it maps out a crisp engineering decision boundary:</p>
+                        <ol>
+                        <li><strong>Use Sequential Fine-Tuning + Teacher-Anchored OPD (<code>Seq S1 + T1 OPD</code>) when you have ground-truth labels for the new domain and want maximum retention of the existing specialist:</strong> For <code>0 CU</code> local compute, resuming Teacher 1 with Teacher-1-anchored OPD retained <code>78.3%</code> AIME (<code>94.9%</code> <code>succ|completed</code>, <code>58.3%</code> Python) while lifting prefill oversight to <code>0.756</code> and Hybrid to <code>0.770</code>. Never drop OPD just because headline accuracy looks unchanged: always check <code>Ended How</code> (<code>completed_wrong</code>, <code>succ|completed</code>), <code>used_python</code>, and visible <code>answer_chars</code>.</li>
+                        <li><strong>Use MOPD with Exact Forward-KL on low-cardinality heads (<code>Run 2C</code>) when you want a zero-label, single-stage merge of multiple specialists and strong hybrid reasoning:</strong> Never use pure reverse-KL on calibrated binary/categorical outputs; exact 2-point forward-KL (<code>reduction="none"</code>) takes 15 lines of code, eliminates mode-seeking collapse on <code>prospective_success</code> (<code>0.0% &rarr; 59.7%</code> negative specificity), avoids the assistant-style bleed of unconstrained SFT, and lets the two teachers' strengths synergize (<code>0.806</code> Hybrid AUROC, <code>0.875</code> OOD AIME, <code>0.216</code> Brier, <code>75.8%</code> AIME TIR).</li>
+                        <li><strong>Watch out for cross-mode tool-use erosion when mixing RL stages:</strong> Tool-free thinking RL (<code>Run 2B</code>) eroded multi-turn <code>run_python</code> usage by <code>-14.2 pp</code> even with single-turn OPD active. If you want to preserve multi-turn tool use during subsequent RL, the anchor itself needs multi-turn tool trajectories (as in MOPD Domain 1) or explicit tool-use replay.</li>
+                        </ol>
+                        <h3>Cost Accounting &amp; Reproducibility</h3>
+                        <ul>
+                        <li><strong>Tinker API spend:</strong> <strong><code>$0.00</code></strong> across all 8 arms (strict <code>:free</code> guardrail verified on every local and remote run).</li>
+                        <li><strong>Colab CPU High-RAM spend:</strong> <strong>estimated <code>0.81 CU</code> total</strong> across Phases 1 and 2 (<code>0.1772 CU</code> MOPD v1 40-step training + <code>0.5533 CU</code> MOPD v2 120-step training + <code>0.0760 CU</code> across all 5 zero-shot AIME 24+25 TIR evaluations; all sequential runs and oversight evaluations ran locally at <code>0 CU</code>).</li>
+                        <li><strong>Code, unit tests, and reduced results JSONs:</strong> <a href="https://github.com/BrunoSE/inkling-mopd" target="_blank" rel="noopener noreferrer"><code>BrunoSE/inkling-mopd</code></a> (MIT license; full unit test suite covering exact 2-point FKL analytical gradients, zero-label invariance, Brier properness, zero-leakage filtering, and <code>:free</code> model guardrails).</li>
+                        </ul>
+                        <hr>
+                        <h3>Series Links</h3>
+                        <ul>
+                        <li><strong>Part 1:</strong> <a href="/blog-inkling-tir-rl.html">From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini</a></li>
+                        <li><strong>Part 2:</strong> <a href="/blog-inkling-aime-diagnostics.html">Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B</a></li>
+                        <li><strong>Diagnostics Tool:</strong> <a href="/blog-tinker-inspect.html">Why Your RL Logs Lie: Building <code>tinker-inspect</code></a></li>
+                        <li><strong>Part 3:</strong> <a href="/blog-inkling-introspective-oversight.html">Training a Model to Audit Itself for $0.00: Replicating and Stress-Testing Introspective Oversight on Inkling-2-Mini</a></li>
+                        <li><strong>Part 4:</strong> <a href="/blog-l4-grpo-qwen3-aime.html">2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget</a></li>
+                        <li><strong>Part 5:</strong> <a href="/blog-inkling-base-colab.html">Running and Auditing Raw Inkling-2-Mini-Base on One 24 GB Colab L4: What Survived Our Fact-Check</a></li>
+                        <li><strong>Part 6:</strong> <a href="/blog-inkling-loop-alignment-interp.html">What Changes Inside the Loop: Loop-Count Sweeps, Message Ablations, and MoE Expert Masking in a 26B Looped MoE</a></li>
+                        <li><strong>Part 8:</strong> <a href="/blog-inkling-loop-gate-transplant.html">Transplanting 145 Loop Gates Between Base and Aligned Inkling-2-Mini: What Moves and What Doesn't</a></li>
+                        <li><strong>Code &amp; Sanitized Results (MIT):</strong> <a href="https://github.com/BrunoSE/inkling-mopd" target="_blank" rel="noopener noreferrer"><code>BrunoSE/inkling-mopd</code></a></li>
+                        </ul>
+                    </article>
+
+                    <div class="back-link">
+                        <a href="/blog.html">&larr; Back to Blog</a>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <div class="foot">
+                <p>&copy; 2026 Bruno Stefoni &middot; <a href="/">Back to the homepage</a></p>
+            </div>
+        </footer>
+    </div>
+</body>
+</html>
