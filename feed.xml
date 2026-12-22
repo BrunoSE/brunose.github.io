@@ -7,7 +7,15 @@
     <atom:link href="https://brunose.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Technical writing on agents, reinforcement learning, and production AI.</description>
     <language>en-us</language>
-    <lastBuildDate>Mon, 21 Dec 2026 21:30:00 GMT</lastBuildDate>
+    <lastBuildDate>Mon, 21 Dec 2026 21:31:00 GMT</lastBuildDate>
+
+    <item>
+        <title>Transplanting 145 Loop Gates Between Base and Aligned Inkling-2-Mini: What Moves and What Doesn't</title>
+        <link>https://brunose.github.io/blog-inkling-loop-gate-transplant.html</link>
+        <guid isPermaLink="true">https://brunose.github.io/blog-inkling-loop-gate-transplant.html</guid>
+        <pubDate>Mon, 21 Dec 2026 21:31:00 GMT</pubDate>
+        <description>Bidirectional 145-tensor loop-gate transplants between Inkling-2-Mini and Inkling-2-Mini-Base (4.31 CU settled on Colab L4). Swapping all 145 gates leaves ~90-95% of the Loop-3 shared-offset shift and MoE divergence in the main backbone, while Base QKV loop gates (108 tensors) rescue Aligned's K = 4 Cap MCQ (+15.0 pp) and drive most of its K = 3 first-token refusal margin drop (+2.74 to +0.75) as 16-token refusal stays at ceiling (97.5% to 100.0%). Closing the Raw Base Control 1 gap confirms K = 4 user deferral (+50.0 pp) is already pretrained.</description>
+    </item>
 
     <item>
         <title>Merging Specialist Policies for $0.00: Multi-Teacher On-Policy Distillation vs. Sequential Fine-Tuning on Inkling-2-Mini</title>

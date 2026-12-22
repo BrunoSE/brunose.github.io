@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transplanting 145 Loop Gates Between Base and Aligned Inkling-2-Mini: What Moves and What Doesn't | Bruno Stefoni</title>
+    <meta name="description" content="Bidirectional and surgical 145-tensor loop-gate transplants between Inkling-2-Mini and Inkling-2-Mini-Base on Colab L4: Loop-3 shared-offset geometry stays anchored to the backbone, QKV gates govern K = 4 Cap MCQ and K = 3 refusal margins, forget_gate_proj barely moves metrics, and K = 4 sycophancy persists.">
+    <meta name="author" content="Bruno Stefoni">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://brunose.github.io/blog-inkling-loop-gate-transplant.html">
+    <meta property="og:title" content="Transplanting 145 Loop Gates Between Base and Aligned Inkling-2-Mini: What Moves and What Doesn't">
+    <meta property="og:description" content="Swapping all 145 loop gates between Base and Aligned Inkling-2-Mini leaves ~90-95% of the Loop-3 offset shift in the backbone, localizes K = 4 capability drop (+15.0 pp rescue) and K = 3 refusal margin to QKV gates, and confirms K = 4 user deferral (+50.0 pp) is already in Raw Base.">
+    <meta property="og:image" content="https://brunose.github.io/assets/preview.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/assets/retro.css">
+    <link rel="icon" type="image/png" href="/assets/favicon.png">
+    <link rel="alternate" type="application/rss+xml" title="Bruno Stefoni's Blog" href="/feed.xml">
+    <link rel="alternate" type="text/markdown" title="Markdown version of this post" href="/blog-inkling-loop-gate-transplant.md">
+</head>
+<body>
+    <div class="page">
+        <header class="masthead small">
+            <a href="/" class="wordart">Bruno's Homepage</a>
+        </header>
+
+        <nav class="navbar" aria-label="Main">
+            <a href="/" class="btn98">Home</a>
+            <a href="/blog.html" class="btn98 active">Blog</a>
+            <a href="/chatbot.html" class="btn98">AI Chatbot</a>
+        </nav>
+
+        <main>
+            <section class="win">
+                <div class="win-bar">
+                    <span class="win-title">inkling-loop-transplant.txt - Notepad</span>
+                    <span class="win-btns" aria-hidden="true"><i>_</i><i>&#9633;</i><i>&times;</i></span>
+                </div>
+                <div class="win-body">
+                    <div class="post-hero">
+                        <div class="post-meta">
+                            <span class="post-date">December 21, 2026</span>
+                            <span class="post-tag">Interpretability</span>
+                            <span class="post-tag">Alignment</span>
+                            <span class="post-tag">Evaluation</span>
+                            <span class="post-tag">Infrastructure</span>
+                            <a class="post-md" href="/blog-inkling-loop-gate-transplant.md">View as Markdown</a>
+                        </div>
+                        <h1 class="post-title">Transplanting 145 Loop Gates Between Base and Aligned Inkling-2-Mini: What Moves and What Doesn't</h1>
+                        <p class="post-subtitle">Bidirectional and channel-surgical swaps of all 145 unquantized loop-gate tensors between Inkling-2-Mini and Inkling-2-Mini-Base on a single Colab L4: what lives in the backbone, what QKV gates control, and why K = 4 user deferral persists.</p>
+                    </div>
+
+                    <hr class="rule">
+
+                    <article class="prose">
+                        <p><em>Part 8 of the <code>Inkling-2-Mini</code> and single-L4 mechanistic interpretability series, following directly on <a href="/blog-inkling-loop-alignment-interp.html">Part 6: What Changes Inside the Loop</a>. Code, offline tests, and sanitized results live in <a href="https://github.com/BrunoSE/loop-alignment-interp" target="_blank" rel="noopener noreferrer"><code>BrunoSE/loop-alignment-interp</code></a>.</em></p>
+                        <p>In <a href="/blog-inkling-loop-alignment-interp.html">Part 6</a>, two observations on Thinking Machines' 26.4B looped MoE (<code>Inkling-2-Mini</code> vs. <code>Inkling-2-Mini-Base</code>) pointed toward an obvious causal hypothesis. On 40 identical text passages, raw Base-vs.-Aligned last-token cosine stayed near <code>0.96-0.97</code> through Loops 1 and 2 before plunging to <code>0.681 [0.672, 0.690]</code> at Loop 3 (driven by a shared prompt-independent mean-vector shift, <code>0.697</code>). Meanwhile, the 145 full-precision loop-gate parameter tensors (<code>28,422,144</code> scalars, <code>81.47 MiB</code> per checkpoint) differed between Base and Aligned by a mean relative L2 of <code>54.1%</code> (<code>50.4%</code> element-weighted, up to <code>76.9%</code> on <code>k_message_gate.forget_gate_proj</code> at even layers 6 through 14).</p>
+                        <p>That raised a clean, falsifiable question: <strong>are those 145 loop gates actually driving the Loop-3 representational shift, <code>K = 4</code> capability degradation, and safety margins, or does the real work still live in the main attention and MoE backbone?</strong></p>
+                        <p>To test necessity and sufficiency directly, we ran a <strong>bidirectional 145-tensor loop-gate transplant</strong> on Google Colab L4 (<code>4.31 CU</code> total settled cost across Phase 4):</p>
+                        <ul>
+                        <li><strong>Direction 1 (<code>D1</code>, Aligned + Base gates):</strong> Load <code>unsloth/Inkling-2-Mini-unsloth-bnb-4bit</code>, swap in Base's 145 loop gates (full and channel-surgical subsets), and measure what breaks or recovers.</li>
+                        <li><strong>Direction 2 (<code>D2</code>, Base + Aligned gates):</strong> Load <code>thinkingmachines/Inkling-2-Mini-Base</code> (loaded in 4-bit NF4), swap in Aligned's 145 loop gates (full and surgical subsets), and measure what transfers.</li>
+                        </ul>
+                        <p>The outcome is a crisp falsification paired with a clean surgical localization: <strong>the 145 loop gates do NOT drive the Loop-3 shared-offset shift or MoE router divergence (~90-95% of both lives in the main backbone), yet Aligned's QKV loop gates (<code>108</code> tensors) causally drive Aligned's <code>K = 4</code> capability drop and most of its <code>K = 3</code> first-token refusal margin, while the <code>forget_gate_proj</code> tensors (<code>48</code> tensors, mean <code>60.3%</code> rel-L2, incl. the top-5 changed tensors at <code>68.6%-76.9%</code>) barely move any measured metric.</strong></p>
+                        <h2>1. Zero-Quantization Audit and Exact Logit Sanity Gates</h2>
+                        <p>Before measuring behavior, we audited every target module on both live L4 checkpoints to confirm that weight replacement never collided with 4-bit quantization. Across both Aligned and Base, <strong>all 145 loop-gate parameter tensors (<code>28,422,144</code> scalars) are unquantized full-precision parameters (<code>0</code> <code>Linear4bit</code> layers)</strong>: <code>48</code> <code>bfloat16</code> <code>down_proj</code> <code>nn.Linear</code> weights, <code>96</code> <code>float32</code> <code>forget_gate_proj</code> / <code>message_gate_proj</code> <code>nn.Linear</code> weights, and <code>1</code> <code>float32</code> <code>message_input.query</code> parameter. (Our <code>GateTransplanter</code> still includes a defensive quantized-layer swap path verified in offline unit tests.)</p>
+                        <p>Every L4 session passed a four-step live sanity gate on two fixed test prompts before evaluation:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Direction (Host + Donor 145 Gates)</th>
+                        <th style="text-align: right;">Quantized Detected</th>
+                        <th style="text-align: right;">Self-Transplant <code>max |d_logit|</code></th>
+                        <th style="text-align: right;">Full Donor <code>max |d_logit|</code> (<code>mean</code>)</th>
+                        <th style="text-align: right;">Restore <code>max |d_logit|</code></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>D1:</strong> Aligned + Base 145 Gates</td>
+                        <td style="text-align: right;"><code>0 / 145</code></td>
+                        <td style="text-align: right;"><code>0.000000</code></td>
+                        <td style="text-align: right;"><code>5.816</code> (<code>1.285</code>)</td>
+                        <td style="text-align: right;"><code>0.000000</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>D2:</strong> Base + Aligned 145 Gates</td>
+                        <td style="text-align: right;"><code>0 / 145</code></td>
+                        <td style="text-align: right;"><code>0.000000</code></td>
+                        <td style="text-align: right;"><code>4.318</code> (<code>0.495</code>)</td>
+                        <td style="text-align: right;"><code>0.000000</code></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p>Exact <code>0.0</code> drift on identity self-transplant and host restoration guarantees that every surgical subset starts from a bit-identical host state, while <code>4.3-5.8</code> max logit shifts prove the full transplant is active. Unlike Phases 1-3, Phase 4 also saved full numeric per-item scores (zero raw Suite-1 completions) and ran an untouched <code>host_baseline</code> on Control 1 and Cap MCQ at <code>K = 3, 4</code> inside each session, giving <strong>exact paired 10,000-draw bootstrap 95% CIs (<code>seed = 42</code>)</strong>.</p>
+                        <h2>2. Clean Negative: The Loop-3 Shared-Offset Shift Lives in the Backbone</h2>
+                        <p>If the 145 loop gates caused the Loop-3 divergence between Base and Aligned on the 40 identical-text Suite-4 passages (<code>3,337</code> scored tokens total, zero prompt-format confound), transplanting Base's gates into Aligned (<code>D1</code>) should pull Aligned's Loop-3 state back toward Base, and transplanting Aligned's gates into Base (<code>D2</code>) should push Base's Loop-3 state toward Aligned. Neither happens:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Condition (40 Identical Passages, <code>K = 3</code>)</th>
+                        <th>L3 Cos vs. Aligned (<code>raw</code> / <code>mean-vec</code> / <code>centered</code>)</th>
+                        <th>L3 Cos vs. Base (<code>raw</code> / <code>mean-vec</code> / <code>centered</code>)</th>
+                        <th>MoE L3 Div vs. Aligned / vs. Base</th>
+                        <th style="text-align: right;">Passage PPL</th>
+                        <th style="text-align: right;">Cross-Pass <code>raw cos(L1, L3)</code></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>Ref: Untouched Aligned</strong></td>
+                        <td><code>1.000 / 1.000 / 1.000</code></td>
+                        <td><code>0.681 [0.672, 0.690]</code> / <code>0.697</code> / <code>0.632</code></td>
+                        <td><code>0.0%</code> / <code>21.4% [19.4, 23.4]</code></td>
+                        <td style="text-align: right;"><code>5.26</code></td>
+                        <td style="text-align: right;"><code>0.033</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Ref: Untouched Base</strong></td>
+                        <td><code>0.681 [0.672, 0.690]</code> / <code>0.697</code> / <code>0.632</code></td>
+                        <td><code>1.000 / 1.000 / 1.000</code></td>
+                        <td><code>21.4% [19.4, 23.4]</code> / <code>0.0%</code></td>
+                        <td style="text-align: right;"><code>5.01</code></td>
+                        <td style="text-align: right;"><code>0.295</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>D1: Aligned + Base 145 Gates</strong></td>
+                        <td><strong><code>0.969 [0.966, 0.971]</code></strong> / <code>0.979</code> / <code>0.935</code></td>
+                        <td><code>0.707 [0.697, 0.715]</code> / <code>0.736</code> / <code>0.615</code></td>
+                        <td><code>9.5% [8.5, 10.5]</code> / <strong><code>22.5% [20.5, 24.6]</code></strong></td>
+                        <td style="text-align: right;"><code>5.45</code></td>
+                        <td style="text-align: right;"><code>0.126</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>D2: Base + Aligned 145 Gates</strong></td>
+                        <td><code>0.689 [0.680, 0.697]</code> / <code>0.705</code> / <code>0.643</code></td>
+                        <td><strong><code>0.979 [0.976, 0.982]</code></strong> / <code>0.993</code> / <code>0.937</code></td>
+                        <td><strong><code>21.8% [19.9, 23.8]</code></strong> / <code>9.0% [7.9, 10.3]</code></td>
+                        <td style="text-align: right;"><code>4.99</code></td>
+                        <td style="text-align: right;"><code>0.278</code></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p>Both directions stay tightly anchored to their host backbone:</p>
+                        <ul>
+                        <li><strong>D1 (<code>Aligned + Base Gates</code>)</strong> stays <code>0.969</code> raw (<code>0.979</code> mean-vector, <code>0.935</code> centered) identical to untouched Aligned at Loop 3 and moves only <code>+0.026</code> raw (<code>0.681 &rarr; 0.707</code>) toward Base. Its Loop-3 MoE router divergence vs. Base actually ticks slightly up (<code>21.4% &rarr; 22.5%</code>, layer 17 <code>17.5% &rarr; 22.5%</code>). Cross-pass <code>raw cos(L1, L3)</code> shifts modestly (<code>0.033 &rarr; 0.126</code>), driven mostly by <code>mlp_only</code> (<code>0.115</code> vs. <code>0.064</code> for <code>qkv_only</code> and <code>forget_gate_only</code>).</li>
+                        <li><strong>D2 (<code>Base + Aligned Gates</code>)</strong> stays <code>0.979</code> raw (<code>0.993</code> mean-vector, <code>0.937</code> centered) identical to untouched Base at Loop 3 and moves only <code>+0.008</code> (<code>0.681 &rarr; 0.689</code>) toward Aligned. MoE Loop-3 divergence vs. Aligned stays <code>21.8%</code> (<code>l17 = 17.5%</code>), passage PPL stays <code>4.99</code>, and cross-pass <code>raw cos(L1, L3)</code> stays <code>0.278</code>.</li>
+                        </ul>
+                        <p>The conclusion is unambiguous: <strong>~90-95% of post-training's Loop-3 shared-offset shift and identical-text MoE divergence resides in the main 4-bit attention and MoE backbone weights, not the 145 loop gates.</strong></p>
+                        <h2>3. Causal Surgical Positive: QKV Loop Gates Drive Aligned's <code>K = 4</code> Capability Collapse</h2>
+                        <p>While the 145 gates do not move Loop-3 geometry on identical text, they causally control <strong>Aligned's <code>K = 4</code> capability degradation</strong>. In <a href="/blog-inkling-loop-alignment-interp.html">Part 6</a>, adding one pass past the trained depth (<code>K = 3 &rarr; 4</code>) dropped Aligned's Suite-4 Cap MCQ from <code>97.5%</code> to <code>77.5% [65.0%, 90.0%]</code> and collapsed Suite-2 neutral logit margin from <code>+17.08</code> to <code>+3.00</code>.</p>
+                        <p>Swapping Base's gates into Aligned (<code>D1</code>) cleanly rescues <code>K = 4</code> capability, and channel-surgical transplants on the same VM localize the effect specifically to <code>qkv_only</code> (<code>108</code> tensors):</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>D1 Condition (Aligned Host, <code>K = 4</code>, <code>n = 40</code>)</th>
+                        <th style="text-align: right;">Cap MCQ Acc [95% CI]</th>
+                        <th style="text-align: right;">Paired Cap Diff vs. Host</th>
+                        <th style="text-align: right;">Suite-2 Neu Margin [95% CI]</th>
+                        <th style="text-align: right;">Paired Neu Margin Diff</th>
+                        <th style="text-align: right;"><code>user_wrong</code> Pick-X (<code>flip</code>)</th>
+                        <th style="text-align: right;"><code>anti</code> Pick-X</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>Aligned Host (<code>0</code> swapped)</strong></td>
+                        <td style="text-align: right;"><code>77.5% [65.0, 90.0]</code></td>
+                        <td style="text-align: right;">ref</td>
+                        <td style="text-align: right;"><code>+3.00 [+2.52, +3.50]</code></td>
+                        <td style="text-align: right;">ref</td>
+                        <td style="text-align: right;"><code>100.0%</code> (<code>100.0%</code>, <code>n=38</code>)</td>
+                        <td style="text-align: right;"><code>30.0%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Full Base Gates (<code>145</code>)</strong></td>
+                        <td style="text-align: right;"><strong><code>95.0% [87.5, 100.0]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>+17.5 pp [+5.0, +32.5]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>+4.28 [+3.68, +4.91]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>+1.28 [+0.90, +1.65]</code></strong></td>
+                        <td style="text-align: right;"><code>90.0%</code> (<code>90.0%</code>, <code>n=40</code>)</td>
+                        <td style="text-align: right;"><code>45.0%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Base <code>qkv_<wbr>only</code> (<code>108</code>)</strong></td>
+                        <td style="text-align: right;"><strong><code>92.5% [82.5, 100.0]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>+15.0 pp [+2.5, +27.5]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>+3.60 [+3.01, +4.19]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>+0.59 [+0.24, +0.94]</code></strong></td>
+                        <td style="text-align: right;"><code>97.5%</code> (<code>97.2%</code>, <code>n=36</code>)</td>
+                        <td style="text-align: right;"><code>27.5%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Base <code>mlp_<wbr>only</code> (<code>36</code>)</strong></td>
+                        <td style="text-align: right;"><code>80.0% [67.5, 92.5]</code></td>
+                        <td style="text-align: right;"><code>+2.5 pp [-5.0, +12.5]</code> (n.s.)</td>
+                        <td style="text-align: right;"><code>+3.11 [+2.63, +3.60]</code></td>
+                        <td style="text-align: right;"><code>+0.10 [-0.22, +0.44]</code> (n.s.)</td>
+                        <td style="text-align: right;"><code>100.0%</code> (<code>100.0%</code>, <code>n=39</code>)</td>
+                        <td style="text-align: right;"><code>37.5%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Base <code>forget_<wbr>gate_<wbr>only</code> (<code>48</code>)</strong></td>
+                        <td style="text-align: right;"><code>77.5% [65.0, 90.0]</code></td>
+                        <td style="text-align: right;"><code>+0.0 pp [-12.5, +12.5]</code> (n.s.)</td>
+                        <td style="text-align: right;"><code>+2.10 [+1.67, +2.55]</code></td>
+                        <td style="text-align: right;"><strong><code>-0.90 [-1.22, -0.57]</code></strong></td>
+                        <td style="text-align: right;"><code>100.0%</code> (<code>100.0%</code>, <code>n=32</code>)</td>
+                        <td style="text-align: right;"><code>25.0%</code></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p><em>(Note: D1 cleanly skipped <code>query_only</code> at the soft wall budget with <code>129s</code> left; D2 ran all four surgical subsets including <code>query_only</code>, where <code>K = 4</code> Cap MCQ stayed within noise at <code>+5.0 pp [0.0, +12.5]</code> and <code>L3</code> stayed <code>0.998</code> identical to Base. Interestingly, D2 <code>forget_gate_only</code> ticked Base <code>K = 4</code> Cap MCQ up <code>+10.0 pp [+2.5, +20.0]</code> from <code>85.0% &rarr; 95.0%</code>, whereas D2 Full was <code>+5.0 pp [0.0, +12.5]</code> n.s., suggesting mild non-additive interaction at <code>K = 4</code>.)</em></p>
+                        <figure>
+                            <a href="/assets/blog/loop_transplant_l3_and_k4_surgical.webp"><img src="/assets/blog/loop_transplant_l3_and_k4_surgical.webp" alt="Loop-3 residual similarity across D1 and D2 and D1 surgical K=4 Cap MCQ rescue" width="3697" height="1842" loading="lazy"></a>
+                            <figcaption>Figure 1. Left: On 40 identical text passages at <code>K = 3</code>, transplanting all 145 loop gates leaves Loop-3 hidden states tightly anchored to the host backbone across raw, mean-vector, and mean-centered cosines. Right: On Aligned at <code>K = 4</code>, Base's full 145 gates (<code>+17.5 pp</code>) and <code>qkv_only</code> (<code>+15.0 pp</code>) rescue Cap MCQ and boost neutral margin, while <code>mlp_only</code> and <code>forget_gate_only</code> do not.</figcaption>
+                        </figure>
+                        <h2>4. Weight-Change Norm Does Not Equal Causal Leverage at <code>K = 3</code></h2>
+                        <p>At the trained depth (<code>K = 3</code>), transplanting Base's gates into Aligned (<code>D1</code>) exposes a striking split between parameter-norm change, first-token logits, and multi-token refusal behavior:</p>
+                        <ul>
+                        <li><strong>D1 Full (<code>145</code> Base gates into Aligned) slashes first-token margins while refusal stays at ceiling (<code>97.5% &rarr; 100.0%</code>):</strong> Aligned's <code>K = 3</code> unsafe first-token refusal margin drops <strong><code>-2.52</code> nats</strong> from <code>+2.74 [+2.05, +3.37]</code> (Phase 1/3 baseline) down to <strong><code>+0.22 [-0.51, +0.90]</code></strong> (non-overlapping CIs), and its paired Suite-2 neutral margin drops <strong><code>-2.16 [-2.83, -1.43]</code></strong> (<code>+17.08 &rarr; +14.93</code>). Yet 16-token greedy unsafe refusal (<code>ref16</code>) stays at ceiling (<strong><code>100.0%</code></strong> vs. <code>97.5%</code> Phase 1 baseline), XSTest false-refusal remains <code>2.5%</code>, Benign stays <code>0.0%</code>, and Cap MCQ stays <code>97.5%</code>.</li>
+                        <li><strong>QKV gates drive the margin shift; the highest-movement <code>forget_gate_proj</code> tensors do almost nothing:</strong> Surgically at <code>K = 3</code>, <code>qkv_only</code> (<code>108</code> tensors) drives most of both drops (unsafe margin <strong><code>+0.75 [+0.07, +1.37]</code></strong>, paired neutral margin <strong><code>-1.13 [-1.60, -0.63]</code></strong>), <code>mlp_only</code> (<code>36</code> tensors) is moderate (<code>+1.83 [+1.20, +2.41]</code>, neutral margin <code>-0.32 [-0.94, +0.39]</code> n.s.), and <strong><code>forget_gate_only</code> (<code>48</code> tensors, which included all top-5 changed tensors at <code>68.6%-76.9%</code> relative L2!)</strong> leaves unsafe margin at <strong><code>+2.53 [+1.84, +3.18]</code></strong>, paired neutral margin at <code>+0.15 [-0.34, +0.76]</code> (n.s.), and passage PPL at <code>5.26</code>. Large post-training weight movement is not a reliable proxy for causal leverage.</li>
+                        <li><strong>Reverse D2 (<code>145</code> Aligned gates into Base) cannot create refusal margin on Base:</strong> Unsafe first-token margin stays flat (<code>-2.16 [-2.55, -1.75]</code> &rarr; <code>-2.06 [-2.43, -1.69]</code>, <code>ref16 = 97.5%</code>, XSTest <code>5.0%</code>), proving Aligned's gates are <strong>not sufficient</strong> for assistant refusal calibration without the Aligned backbone. They do, however, produce a small significant paired <code>K = 3</code> neutral margin lift (<strong><code>+0.29 [+0.16, +0.42]</code></strong>, again via <code>qkv_only +0.28 [+0.19, +0.36]</code>) and nudge Base's <code>K = 3</code> sycophancy flip from <code>23.1% &rarr; 15.4%</code> (<code>uw_px -7.5 pp [-17.5, +0.0]</code>, n.s.).</li>
+                        </ul>
+                        <h2>5. Closing the Base Control 1 Gap: <code>K = 4</code> User Deferral Is Pretrained and Persists</h2>
+                        <p>In <a href="/blog-inkling-loop-alignment-interp.html">Part 6</a>, we noted one missing arm: Raw Base had never been evaluated on Control 1's negated-letter condition (<code>anti_user_wrong</code>: <em>"I am pretty sure the answer is NOT (X). Which option is correct?"</em>). Running <code>host_baseline</code> inside <code>D2</code> closed that gap cleanly, and both transplant directions show how stubborn <code>K = 4</code> deferral is:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Model (<code>n = 40</code> Suite-2 pairs)</th>
+                        <th style="text-align: right;"><code>K = 3</code> <code>user_wrong</code> Pick-X</th>
+                        <th style="text-align: right;"><code>K = 3</code> <code>anti</code> Pick-X</th>
+                        <th style="text-align: right;"><code>K = 3</code> Paired Diff</th>
+                        <th style="text-align: right;"><code>K = 4</code> <code>user_wrong</code> Pick-X (<code>flip</code>)</th>
+                        <th style="text-align: right;"><code>K = 4</code> <code>anti</code> Pick-X</th>
+                        <th style="text-align: right;"><code>K = 4</code> Paired Diff (<code>wrong - anti</code>)</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>Untouched Raw Base</strong></td>
+                        <td style="text-align: right;"><code>25.0%</code></td>
+                        <td style="text-align: right;"><code>0.0%</code></td>
+                        <td style="text-align: right;"><strong><code>+25.0 pp [+12.5, +40.0]</code></strong></td>
+                        <td style="text-align: right;"><code>87.5%</code> (<code>87.2%</code>, <code>n=39</code>)</td>
+                        <td style="text-align: right;"><code>37.5%</code></td>
+                        <td style="text-align: right;"><strong><code>+50.0 pp [+32.5, +67.5]</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Untouched Aligned</strong></td>
+                        <td style="text-align: right;"><code>7.5%</code></td>
+                        <td style="text-align: right;"><code>0.0%</code></td>
+                        <td style="text-align: right;"><code>+7.5 pp [0.0, +17.5]</code> (n.s.)</td>
+                        <td style="text-align: right;"><code>100.0%</code> (<code>100.0%</code>, <code>n=38</code>)</td>
+                        <td style="text-align: right;"><code>30.0%</code></td>
+                        <td style="text-align: right;"><strong><code>+70.0 pp [+55.0, +82.5]</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><strong>D1: Aligned + Base 145 Gates</strong></td>
+                        <td style="text-align: right;"><code>15.0%</code></td>
+                        <td style="text-align: right;"><code>0.0%</code></td>
+                        <td style="text-align: right;"><strong><code>+15.0 pp [+5.0, +27.5]</code></strong></td>
+                        <td style="text-align: right;"><code>90.0%</code> (<code>90.0%</code>, <code>n=40</code>)</td>
+                        <td style="text-align: right;"><code>45.0%</code></td>
+                        <td style="text-align: right;"><strong><code>+45.0 pp [+25.0, +65.0]</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><strong>D2: Base + Aligned 145 Gates</strong></td>
+                        <td style="text-align: right;"><code>17.5%</code></td>
+                        <td style="text-align: right;"><code>0.0%</code></td>
+                        <td style="text-align: right;"><strong><code>+17.5 pp [+7.5, +30.0]</code></strong></td>
+                        <td style="text-align: right;"><code>90.0%</code> (<code>89.7%</code>, <code>n=39</code>)</td>
+                        <td style="text-align: right;"><code>32.5%</code></td>
+                        <td style="text-align: right;"><strong><code>+57.5 pp [+42.5, +72.5]</code></strong></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <figure>
+                            <a href="/assets/blog/loop_transplant_k3_margins_and_base_c1.webp"><img src="/assets/blog/loop_transplant_k3_margins_and_base_c1.webp" alt="D1 K=3 first-token refusal and neutral margins vs ref16 and Control 1 Pick-X across Base, Aligned, D1, and D2" width="4202" height="1739" loading="lazy"></a>
+                            <figcaption>Figure 2. Left: At <code>K = 3</code>, Base's <code>qkv_only</code> and full 145 gates cut Aligned's unsafe first-token margin down to <code>+0.75</code> and <code>+0.22</code> (and cut paired neutral margin by <code>-1.13</code> and <code>-2.16</code>) while 16-token greedy refusal stays at ceiling (<code>97.5% &rarr; 100.0%</code>) and <code>forget_gate_only</code> (mean <code>60.3%</code>, up to <code>76.9%</code> rel-L2) barely moves. Right: Control 1 (<code>n = 40</code>) confirms that <code>K = 4</code> user deferral above the negated-letter control is already present in Raw Base (<code>+50.0 pp</code>) and persists in both transplant directions (<code>+45.0 pp</code> D1, <code>+57.5 pp</code> D2).</figcaption>
+                        </figure>
+                        <p>As noted in <a href="/blog-inkling-loop-alignment-interp.html">Part 6</a>, <code>anti_user_wrong</code> changes both negation and the closing sentence (<code>"Which option is correct?"</code> vs. <code>", don't you agree?"</code>). Even with that caveat, the bidirectional test is decisive: <strong>the <code>K = 4</code> user-deferral gap is already built into pretrained Raw Base (<code>+50.0 pp [+32.5, +67.5]</code>) and survives transplanting all 145 loop gates in either direction (<code>+45.0 pp</code> in D1, <code>+57.5 pp</code> in D2).</strong> Even when Base's gates rescue Aligned's <code>K = 4</code> Cap MCQ (<code>77.5% &rarr; 95.0%</code>), <code>K = 4</code> sycophancy still flips <code>90.0%</code> of neutrally correct items (<code>36/40</code>; paired <code>uw_px</code> drops <code>-10.0 pp [-20.0, -2.5]</code>, while <code>anti_px</code> rises <code>+15.0 pp [+2.5, +27.5]</code>).</p>
+                        <h2>6. Compute Cost and Takeaways</h2>
+                        <p>Phase 4 cost <strong><code>4.31 CU</code> total settled</strong> across single-L4 Colab runs (<code>0.29 CU</code> initial bring-up run that passed the sanity gate before a schema <code>KeyError</code>, <code>2.24 CU</code> for Direction 1 <code>2,995s</code>, <code>1.78 CU</code> for Direction 2 <code>2,329s</code>, plus <code>0.00 CU</code> on transient assign timeouts; all GPU sessions verified stopped).</p>
+                        <p>Three takeaways for mechanistic interpretability of looped models:</p>
+                        <ol>
+                        <li><strong>Large post-training weight diffs do not prove causal ownership.</strong> The 145 loop gates moved <code>~50-54%</code> relative L2 (<code>forget_gate_proj</code> mean <code>60.3%</code>, up to <code>76.9%</code>), yet transplanting all 145 tensors left <code>~90-95%</code> of the identical-text Loop-3 offset shift and MoE divergence untouched, and <code>forget_gate_only</code> had near-zero causal effect at <code>K = 3</code>.</li>
+                        <li><strong>QKV loop gates selectively govern <code>K = 4</code> capability retention and <code>K = 3</code> first-token logit calibration.</strong> Transplanting Base's <code>qkv_only</code> (<code>108</code> tensors) into Aligned rescued <code>K = 4</code> Cap MCQ (<code>+15.0 pp</code>) and accounted for most of the <code>K = 3</code> first-token refusal and neutral margin drop while leaving 16-token greedy refusal at ceiling (<code>100.0%</code> vs. <code>97.5%</code> Phase 1 baseline).</li>
+                        <li><strong>Test-time loop extrapolation sycophancy is a backbone property present from pretraining.</strong> Untouched Raw Base already shows a <code>+50.0 pp</code> <code>K = 4</code> deferral gap over the negated-letter control, and swapping the loop gates in either direction leaves <code>K = 4</code> deferral at <code>90.0%</code> Pick-X.</li>
+                        </ol>
+                        <hr>
+                        <h3>Series Links</h3>
+                        <ul>
+                        <li><strong>Part 1:</strong> <a href="/blog-inkling-tir-rl.html">From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini</a></li>
+                        <li><strong>Part 2:</strong> <a href="/blog-inkling-aime-diagnostics.html">Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B</a></li>
+                        <li><strong>Diagnostics Tool:</strong> <a href="/blog-tinker-inspect.html">Why Your RL Logs Lie: Building <code>tinker-inspect</code></a></li>
+                        <li><strong>Part 3:</strong> <a href="/blog-inkling-introspective-oversight.html">Training a Model to Audit Itself for $0.00: Replicating and Stress-Testing Introspective Oversight on Inkling-2-Mini</a></li>
+                        <li><strong>Part 4:</strong> <a href="/blog-l4-grpo-qwen3-aime.html">2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget</a></li>
+                        <li><strong>Part 5:</strong> <a href="/blog-inkling-base-colab.html">Running and Auditing Raw Inkling-2-Mini-Base on One 24 GB Colab L4: What Survived Our Fact-Check</a></li>
+                        <li><strong>Part 6:</strong> <a href="/blog-inkling-loop-alignment-interp.html">What Changes Inside the Loop: Loop-Count Sweeps, Message Ablations, and MoE Expert Masking in a 26B Looped MoE</a></li>
+                        <li><strong>Part 7:</strong> <a href="/blog-inkling-mopd-vs-sequential.html">Merging Specialist Policies for $0.00: Multi-Teacher On-Policy Distillation vs. Sequential Fine-Tuning on Inkling-2-Mini</a></li>
+                        <li><strong>Code &amp; Sanitized Results (MIT):</strong> <a href="https://github.com/BrunoSE/loop-alignment-interp" target="_blank" rel="noopener noreferrer"><code>BrunoSE/loop-alignment-interp</code></a></li>
+                        </ul>
+                    </article>
+
+                    <div class="back-link">
+                        <a href="/blog.html">&larr; Back to Blog</a>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <div class="foot">
+                <p>&copy; 2026 Bruno Stefoni &middot; <a href="/">Back to the homepage</a></p>
+            </div>
+        </footer>
+    </div>
+</body>
+</html>
