@@ -30,7 +30,7 @@
         <link>https://brunose.github.io/blog-inkling-loop-alignment-interp.html</link>
         <guid isPermaLink="true">https://brunose.github.io/blog-inkling-loop-alignment-interp.html</guid>
         <pubDate>Tue, 15 Dec 2026 23:00:00 GMT</pubDate>
-        <description>Si</description>
+        <description>What changes inside a weight-shared looped MoE across passes and after post-training: loop-count sweeps (K = 1 to 5), raw versus mean-centered residual geometry, a 145-tensor loop-gate diff, inter-loop message ablations, direction ablations and MoE expert masking on Inkling-2-Mini and Inkling-2-Mini-Base, run on one Colab L4.</description>
     </item>
 
     <item>
