@@ -7,7 +7,15 @@
     <atom:link href="https://brunose.github.io/feed.xml" rel="self" type="application/rss+xml"/>
     <description>Technical writing on agents, reinforcement learning, and production AI.</description>
     <language>en-us</language>
-    <lastBuildDate>Mon, 21 Dec 2026 21:31:00 GMT</lastBuildDate>
+    <lastBuildDate>Wed, 23 Dec 2026 15:45:00 GMT</lastBuildDate>
+
+    <item>
+        <title>Closed-Loop Self-Guided Test-Time Compute on Free Inkling-2-Mini: 93.3% on AIME, Simpson's Paradox in CoT Self-Verification, and What Actually Beats Majority Vote</title>
+        <link>https://brunose.github.io/blog-inkling-ttc.html</link>
+        <guid isPermaLink="true">https://brunose.github.io/blog-inkling-ttc.html</guid>
+        <pubDate>Wed, 23 Dec 2026 15:45:00 GMT</pubDate>
+        <description>Closed-loop self-guided test-time compute across four Inkling-2-Mini checkpoints (3,456 N = 8 TIR rollouts across 60 AIME 24+25 and 48 OOD Polaris 1/8 problems, 7,776 self-observer scores, $0.00 API fees, estimated 0.26 CU Colab CPU). Merged checkpoints lift OOD pass@8 by +10.4 pp over pure GRPO Teacher 1 and push MOPD v2 AIME to 93.3% wMaj-L (95.0% pass@8); within-task analysis exposes a Simpson's Paradox in CoT self-rationalization (+6.7 pp* AIME Bo8 when stripping CoT on Seq S1 + T1 OPD); zero-cost Completion Gating ties observer multistage overall while observer gating wins on AIME (90.2% at 2.08x); and 1-vs-8 prospective pre-allocation loses across all four arms.</description>
+    </item>
 
     <item>
         <title>Transplanting 145 Loop Gates Between Base and Aligned Inkling-2-Mini: What Moves and What Doesn't</title>

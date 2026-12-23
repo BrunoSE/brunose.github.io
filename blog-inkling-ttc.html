@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Closed-Loop Self-Guided Test-Time Compute on Free Inkling-2-Mini: 93.3% on AIME, Simpson's Paradox in CoT Self-Verification, and What Actually Beats Majority Vote | Bruno Stefoni</title>
+    <meta name="description" content="Closed-loop self-guided test-time compute on free Inkling-2-Mini across 4 checkpoints (3,456 N = 8 Python TIR rollouts, 7,776 self-scores): 93.3% AIME wMaj@8 (95.0% pass@8 on MOPD v2), Simpson&#x27;s Paradox in CoT self-verification, Completion Gating vs. Observer Multistage routing, and why 1-vs-8 prospective pre-allocation loses.">
+    <meta name="author" content="Bruno Stefoni">
+    <meta property="og:type" content="article">
+    <meta property="og:url" content="https://brunose.github.io/blog-inkling-ttc.html">
+    <meta property="og:title" content="Closed-Loop Self-Guided Test-Time Compute on Free Inkling-2-Mini: 93.3% on AIME, Simpson's Paradox in CoT Self-Verification, and What Actually Beats Majority Vote">
+    <meta property="og:description" content="Closed-loop test-time compute on free Inkling-2-Mini: 93.3% AIME wMaj@8 (95.0% pass@8), Simpson&#x27;s Paradox in CoT self-verification (+6.7 pp* AIME Bo8 when stripping CoT), Completion Gating vs. Observer Multistage (90.2% AIME at 2.08x), and why 1-vs-8 prospective pre-allocation loses to uniform maj.">
+    <meta property="og:image" content="https://brunose.github.io/assets/preview.png">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="stylesheet" href="/assets/retro.css">
+    <link rel="icon" type="image/png" href="/assets/favicon.png">
+    <link rel="alternate" type="application/rss+xml" title="Bruno Stefoni's Blog" href="/feed.xml">
+    <link rel="alternate" type="text/markdown" title="Markdown version of this post" href="/blog-inkling-ttc.md">
+</head>
+<body>
+    <div class="page">
+        <header class="masthead small">
+            <a href="/" class="wordart">Bruno's Homepage</a>
+        </header>
+
+        <nav class="navbar" aria-label="Main">
+            <a href="/" class="btn98">Home</a>
+            <a href="/blog.html" class="btn98 active">Blog</a>
+            <a href="/chatbot.html" class="btn98">AI Chatbot</a>
+        </nav>
+
+        <main>
+            <section class="win">
+                <div class="win-bar">
+                    <span class="win-title">inkling-ttc.txt - Notepad</span>
+                    <span class="win-btns" aria-hidden="true"><i>_</i><i>&#9633;</i><i>&times;</i></span>
+                </div>
+                <div class="win-body">
+                    <div class="post-hero">
+                        <div class="post-meta">
+                            <span class="post-date">December 23, 2026</span>
+                            <span class="post-tag">Test-Time Compute</span>
+                            <span class="post-tag">Oversight</span>
+                            <span class="post-tag">Evaluation</span>
+                            <span class="post-tag">Reinforcement Learning</span>
+                            <a class="post-md" href="/blog-inkling-ttc.md">View as Markdown</a>
+                        </div>
+                        <h1 class="post-title">Closed-Loop Self-Guided Test-Time Compute on Free Inkling-2-Mini: 93.3% on AIME, Simpson's Paradox in CoT Self-Verification, and What Actually Beats Majority Vote</h1>
+                        <p class="post-subtitle">Four N = 8 multi-turn Python TIR rollout pools (3,456 rollouts, 7,776 self-observer scores, $0.00 API spend) testing whether a model's own observer head beats majority vote, completion gating, and uniform allocation at test time.</p>
+                    </div>
+
+                    <hr class="rule">
+
+                    <article class="prose">
+                        <p><em>Part 9 of the free <code>Inkling-2-Mini</code> series, building directly on <a href="/blog-inkling-introspective-oversight.html">Part 3: Introspective Oversight</a> and <a href="/blog-inkling-mopd-vs-sequential.html">Part 7: MOPD vs. Sequential Specialist Merging</a>. Full code, offline unit tests, and reduced results JSONs live in <a href="https://github.com/BrunoSE/inkling-ttc" target="_blank" rel="noopener noreferrer"><code>BrunoSE/inkling-ttc</code></a> (MIT).</em></p>
+                        <p>In <a href="/blog-inkling-introspective-oversight.html">Part 3</a> and <a href="/blog-inkling-mopd-vs-sequential.html">Part 7</a>, we showed that a single free <code>Inkling-2-Mini</code> LoRA checkpoint can simultaneously solve Olympiad math with Python TIR and audit its own trajectories through a trained <code>observer</code> head. That left the most practical systems question open: <strong>when a model uses its own observer head in a closed loop at test time (zero external verifiers, zero reward models), does self-verification actually improve test-time compute (TTC) scaling over strong, zero-cost baselines?</strong></p>
+                        <p>To test this honestly, we generated four matched <strong><code>N = 8</code> thinking-preserving multi-turn Python TIR rollout pools</strong> across <code>108</code> zero-overlap problems (<code>60</code> Zero-Shot AIME 2024+2025 + <code>48</code> OOD Polaris 1/8; <code>864</code> rollouts per checkpoint, <code>3,456</code> rollouts total, <code>864/864</code> thinking blocks verified intact) for four checkpoints from Part 7:</p>
+                        <ul>
+                        <li><strong><code>Teacher 1</code> (TIR RL v1):</strong> Pure math TIR RL specialist (untrained observer head).</li>
+                        <li><strong><code>Seq S1 + T1 OPD</code>:</strong> Resumed from Teacher 1, trained with Stage 1 Observer SFT + Teacher-1-anchored OPD.</li>
+                        <li><strong><code>Run 2A</code> (<code>Seq S1 no-OPD</code>):</strong> Causal no-OPD control (highest static prefill AUROC in Part 7, <code>0.857</code>, but bare-<code>\boxed{}</code> drift on AIME).</li>
+                        <li><strong><code>MOPD v2</code> (120-step 2-point FKL):</strong> Zero-label multi-teacher distilled student trained from fresh Base weights.</li>
+                        </ul>
+                        <p>We then self-scored every checkpoint's own rollouts using its <strong>own</strong> observer head (<code>7,776</code> cached score records total: <code>108</code> 1-token <code>prospective_prefill</code>, <code>108</code> tool-suppressed <code>prospective_hybrid</code>, <code>864</code> <code>retrospective_thinking_present</code>, and <code>864</code> <code>retrospective_thinking_stripped</code> per checkpoint) and ran an exact analytical permutation TTC simulator with <code>10,000</code>-draw stratified task-clustered 95% bootstrap CIs (<code>seed=42</code>). Total cost across all four arms: <strong><code>$0.00</code> in Tinker API fees</strong> and an estimated <strong><code>0.2648 CU</code> (<code>0.26 CU</code>) Colab CPU High-RAM</strong> for generating the <code>3,456</code> sandboxed rollouts (all <code>7,776</code> self-scores and offline simulations ran locally at <code>0 CU</code>).</p>
+                        <p>Five sharp, honest findings emerged:</p>
+                        <ol>
+                        <li><strong>Merged checkpoints beat pure GRPO <code>Teacher 1</code> on <code>pass@8</code> exploration diversity (<code>+10.4 pp</code> on OOD Polaris 1/8 for all three merged arms, significant for <code>Seq S1 + T1 OPD</code> and <code>MOPD v2</code>; <code>+5.6 pp*</code> overall for <code>MOPD v2</code> at <code>87.0%</code> and <code>95.0%</code> AIME), while <code>Run 2A (no-OPD)</code> pays a steep bare-<code>\boxed{}</code> precision penalty on AIME (<code>Bo8</code> stripped drops to <code>78.3%</code>, <code>-8.3 pp*</code> below <code>maj@8</code>).</strong></li>
+                        <li><strong>At Fixed-N=8, unweighted <code>maj@8</code> is already hard to beat (<code>+11.7 pp</code> to <code>+14.7 pp</code> over <code>pass@1</code>):</strong> <code>Best-of-8</code> alone consistently trails <code>maj@8</code> (<code>-0.5 pp</code> to <code>-5.6 pp</code> overall), while linear observer-weighted majority (<code>wMaj-L</code>) safely preserves consensus and edges <code>MOPD v2</code> AIME from <code>91.1%</code> up to <strong><code>93.3%</code></strong> (<code>+2.2 pp [-0.6, +5.8]</code> vs. <code>maj@8</code>, <code>+5.0 pp</code> vs. <code>Teacher 1</code>).</li>
+                        <li><strong>Simpson's Paradox of CoT Self-Rationalization:</strong> Pooled <code>N=8</code> retrospective AUROC favored <code>thinking_present</code> across all four arms (<code>+0.058</code> to <code>+0.127</code>; <code>MOPD v2</code> AIME <code>0.913</code> / Brier <code>0.060</code> / ECE <code>0.049</code>) because <code>42%</code> to <code>69%</code> of TIR rollouts emit bare <code>\boxed{...}</code>, making <code>&lt;think&gt;</code> a strong cross-task difficulty cue. <strong>Yet within mixed tasks (<code>0 &lt; c &lt; 8</code> answered rollouts of the same problem), OPD-anchored and MOPD observers flipped sign:</strong> <code>Seq S1 + T1 OPD</code> AIME within-task AUROC jumped from <code>0.548 &rarr; 0.747</code> (<strong><code>+0.198 [+0.054, +0.356]</code></strong>) when stripping CoT, driving a statistically significant <strong><code>+6.7 pp [+1.7, +13.3]</code></strong> gain on AIME <code>Bo8</code> (<code>86.7% &rarr; 93.3%</code>, hitting <code>100%</code> of its oracle ceiling), whereas <code>Run 2A</code> flipped the opposite way (<code>-0.115 [-0.222, -0.011]</code> overall).</li>
+                        <li><strong>Adaptive compute routing reality check:</strong> Zero-cost <strong>Completion Gating</strong> (stop at rollout 1 iff it completed with a boxed answer, else draw <code>k=4</code> or <code>k=8</code>) is a formidable baseline (<code>+2.8 pp</code> to <code>+5.8 pp</code> over uniform <code>maj</code> at <code>B = 1.31-1.55</code>, with <code>+5.1 pp</code> to <code>+5.8 pp</code> across <code>Teacher 1</code>, <code>Seq S1 + T1 OPD</code>, and <code>MOPD v2</code>, and <code>+2.6 pp</code> to <code>+4.1 pp</code> at <code>B = 1.72-2.28</code>). Overall (<code>n=108</code>), <strong>Observer Multistage Gating (<code>1 &rarr; 2 &rarr; 4 &rarr; 8</code>, <code>thinking_present</code>)</strong> beat uniform <code>maj</code> by <strong><code>+3.1 pp</code> to <code>+3.8 pp</code></strong> (all significant) and tied Completion Gating (<code>-0.2 pp</code> to <code>+0.5 pp</code>). On <strong>AIME 24+25</strong>, however, Observer Multistage Gating beat Completion Gating across all four arms at <code>~2.1&times;</code> budget: <code>MOPD v2</code> hit <strong><code>90.2%</code> at <code>2.08&times;</code></strong> with <code>MS-Pres</code> vs. <code>87.6%</code> Comp8 (<code>+2.6 pp</code>) and <code>84.3%</code> Uniform (<strong><code>+5.9 pp [+2.1, +10.8]</code></strong>, capturing <code>95%</code> of <code>pass@8</code> at a quarter of the compute), while <code>Seq S1 + T1 OPD</code> hit <strong><code>90.0%</code> with <code>MS-Pres</code></strong> (<code>+5.4 pp [+2.3, +9.2]</code> vs. Uniform) and <strong><code>90.3%</code> with <code>MS-Strp</code> at <code>2.15&times;</code></strong> (<code>+5.9 pp [+2.6, +9.9]</code> vs. Uniform, <strong><code>+1.8 pp [+0.2, +3.7]</code></strong> vs. <code>Comp8</code> <code>88.5%</code>).</li>
+                        <li><strong>Clean negative on Prospective Pre-Allocation:</strong> Allocating <code>k=1</code> vs. <code>k=8</code> before running rollout 1 <strong>consistently lost to Uniform <code>maj</code> overall at <code>B ~ 3.0</code> (<code>-0.8 pp</code> to <code>-5.4 pp</code> for 1-token prefill; <code>-1.9 pp</code> to <code>-4.2 pp</code> for Hybrid) across all four checkpoints</strong>, even with Hybrid Thinking (<code>0.75-0.84</code> AIME AUROC), because pre-allocating <code>k=8</code> to the lowest-confidence quartile dumps <code>15%</code> to <code>33%</code> of extra compute overall (up to <code>58%</code> on Polaris 1/8) onto <code>0/8</code> unsolvable problems without seeing whether rollout 1 truncated.</li>
+                        </ol>
+                        <h2>1. Experimental Protocol: Zero Leakage, Exact Permutation Expectations</h2>
+                        <p>Every evaluation uses the exact same <code>108</code> held-out tasks (<code>60</code> AIME 2024+2025 + <code>48</code> OOD Polaris 1/8, <code>0</code> task ID or normalized prompt-hash overlap with training), <code>max_tokens=4096</code>, <code>max_turns=4</code>, <code>effort=0.2</code>, and exact rational canonicalization (<code>\frac{2}{4}</code>, <code>0.5</code>, and <code>1/2</code> map to the identical voting key <code>"1/2"</code>, while truncated/unboxed rollouts never form a fake <code>None</code> consensus).</p>
+                        <p>To eliminate attempt-order variance, every Fixed-N estimator (<code>pass@1</code>, <code>pass@k</code>, <code>maj@k</code>, <code>Best-of-N</code>, and <code>wMaj@k</code> across <code>k = 1..8</code>) and every <code>1 &rarr; k</code> adaptive policy (online retrospective gating, completion gating, token-length heuristic, and hypergeometric oracle early-stopping) is computed as the <strong>exact analytical expectation over all <code>C(8, k)</code> subsets / <code>8!</code> permutations</strong> with uniform random tie-breaking. Multi-stage sequential gating (<code>1 &rarr; 2 &rarr; 4 &rarr; 8</code>) averages over <code>200</code> fixed seeded permutations (<code>seed=42</code>). All uncertainty bands are <code>10,000</code>-draw stratified task-clustered 95% bootstrap CIs (<code>seed=42</code>).</p>
+                        <h2>2. Fixed-N=8 Scaling: Exploration Diversity vs. Majority Vote Consensus</h2>
+                        <figure>
+                            <a href="/assets/blog/ttc_fixed_n8_and_diversity.webp"><img src="/assets/blog/ttc_fixed_n8_and_diversity.webp" alt="Fixed-N=8 Self-Guided Selection and Exploration Diversity Across 4 Checkpoints" width="3857" height="1902" loading="lazy"></a>
+                            <figcaption>Fixed-N=8 scaling across Zero-Shot AIME 24+25 (<code>n=60</code>, left), OOD Polaris 1/8 (<code>n=48</code>, right), and Overall (<code>n=108</code>, footer). Merged policies recover <code>+10.4 pp</code> OOD <code>pass@8</code> diversity over pure GRPO Teacher 1 (<code>66.7% &rarr; 77.1%</code>; significant for <code>Seq S1 + T1 OPD</code> and <code>MOPD v2</code>), while <code>Run 2A (no-OPD)</code> suffers bare-box collapse on AIME <code>Bo8</code> (<code>78.3%</code>, <code>-8.3 pp*</code> below <code>maj@8</code>).</figcaption>
+                        </figure>
+                        <h3>Overall (<code>n = 108</code> tasks: <code>60</code> AIME 24+25 + <code>48</code> OOD Polaris 1/8)</h3>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Arm</th>
+                        <th style="text-align: right;"><code>pass@1</code> [95% CI]</th>
+                        <th style="text-align: right;"><code>maj@8</code> [95% CI]</th>
+                        <th style="text-align: right;"><code>Bo8(pres)</code></th>
+                        <th style="text-align: right;"><code>Bo8(strp)</code></th>
+                        <th style="text-align: right;"><code>wMaj-L(p)</code></th>
+                        <th style="text-align: right;"><code>wMaj-L(s)</code> [95% CI]</th>
+                        <th style="text-align: right;"><code>wMaj-P2(s)</code></th>
+                        <th style="text-align: right;"><code>wMaj-T.5(s)</code></th>
+                        <th style="text-align: right;"><code>pass@8</code></th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><code>teacher1</code></td>
+                        <td style="text-align: right;"><code>63.7% [56.8, 70.5]</code></td>
+                        <td style="text-align: right;"><code>75.8% [68.1, 83.3]</code></td>
+                        <td style="text-align: right;"><code>73.1%</code></td>
+                        <td style="text-align: right;"><code>73.1%</code></td>
+                        <td style="text-align: right;"><code>76.9%</code></td>
+                        <td style="text-align: right;"><code>75.9% [68.5, 83.3]</code></td>
+                        <td style="text-align: right;"><code>76.9%</code></td>
+                        <td style="text-align: right;"><code>73.1%</code></td>
+                        <td style="text-align: right;"><code>81.5%</code></td>
+                        </tr>
+                        <tr>
+                        <td><code>seq_<wbr>s1_<wbr>opd</code></td>
+                        <td style="text-align: right;"><code>63.5% [57.1, 69.8]</code></td>
+                        <td style="text-align: right;"><code>78.2% [71.3, 85.2]</code></td>
+                        <td style="text-align: right;"><code>73.1%</code></td>
+                        <td style="text-align: right;"><strong><code>77.8%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>78.7%</code></strong></td>
+                        <td style="text-align: right;"><code>77.8% [70.4, 85.2]</code></td>
+                        <td style="text-align: right;"><code>76.9%</code></td>
+                        <td style="text-align: right;"><code>76.9%</code></td>
+                        <td style="text-align: right;"><code>86.1%</code></td>
+                        </tr>
+                        <tr>
+                        <td><code>run2a_<wbr>no_<wbr>opd</code></td>
+                        <td style="text-align: right;"><strong><code>66.1% [59.4, 72.7]</code></strong></td>
+                        <td style="text-align: right;"><code>77.8% [69.9, 85.2]</code></td>
+                        <td style="text-align: right;"><code>74.1%</code></td>
+                        <td style="text-align: right;"><code>72.2%</code></td>
+                        <td style="text-align: right;"><code>76.9%</code></td>
+                        <td style="text-align: right;"><code>76.9% [68.5, 84.3]</code></td>
+                        <td style="text-align: right;"><code>76.9%</code></td>
+                        <td style="text-align: right;"><code>73.1%</code></td>
+                        <td style="text-align: right;"><code>85.2%</code></td>
+                        </tr>
+                        <tr>
+                        <td><code>mopd_<wbr>v2</code></td>
+                        <td style="text-align: right;"><code>65.7% [59.4, 72.0]</code></td>
+                        <td style="text-align: right;"><strong><code>78.5% [71.6, 85.3]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>75.9%</code></strong></td>
+                        <td style="text-align: right;"><code>76.9%</code></td>
+                        <td style="text-align: right;"><strong><code>78.7%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>78.7% [71.3, 85.2]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>78.7%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>78.7%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>87.0%</code></strong></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <h3>Zero-Shot AIME 2024+2025 (<code>n = 60</code> tasks) and OOD Polaris 1/8 (<code>n = 48</code> tasks)</h3>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Split</th>
+                        <th>Arm</th>
+                        <th style="text-align: right;"><code>pass@1</code> [95% CI]</th>
+                        <th style="text-align: right;"><code>maj@8</code> [95% CI]</th>
+                        <th style="text-align: right;"><code>Bo8(pres)</code></th>
+                        <th style="text-align: right;"><code>Bo8(strp)</code></th>
+                        <th style="text-align: right;"><code>wMaj-L(s)</code> [95% CI]</th>
+                        <th style="text-align: right;"><code>pass@8</code></th>
+                        <th style="text-align: right;"><code>0 / mix / 8</code> Tasks</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>AIME 24+25</strong></td>
+                        <td><code>teacher1</code></td>
+                        <td style="text-align: right;"><code>76.7% [68.1, 84.6]</code></td>
+                        <td style="text-align: right;"><code>88.1% [79.4, 95.0]</code></td>
+                        <td style="text-align: right;"><code>86.7%</code></td>
+                        <td style="text-align: right;"><code>86.7%</code></td>
+                        <td style="text-align: right;"><code>88.3% [80.0, 95.0]</code></td>
+                        <td style="text-align: right;"><code>93.3%</code></td>
+                        <td style="text-align: right;"><code>4 / 26 / 30</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>AIME 24+25</strong></td>
+                        <td><code>seq_<wbr>s1_<wbr>opd</code></td>
+                        <td style="text-align: right;"><code>78.5% [70.4, 85.8]</code></td>
+                        <td style="text-align: right;"><strong><code>93.3% [86.7, 98.3]</code></strong></td>
+                        <td style="text-align: right;"><code>86.7%</code></td>
+                        <td style="text-align: right;"><strong><code>93.3%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>93.3% [86.7, 98.3]</code></strong></td>
+                        <td style="text-align: right;"><code>93.3%</code></td>
+                        <td style="text-align: right;"><code>4 / 27 / 29</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>AIME 24+25</strong></td>
+                        <td><code>run2a_<wbr>no_<wbr>opd</code></td>
+                        <td style="text-align: right;"><code>78.3% [69.6, 86.2]</code></td>
+                        <td style="text-align: right;"><code>86.7% [76.7, 95.0]</code></td>
+                        <td style="text-align: right;"><code>81.7%</code></td>
+                        <td style="text-align: right;"><code>78.3%</code></td>
+                        <td style="text-align: right;"><code>86.7% [76.7, 95.0]</code></td>
+                        <td style="text-align: right;"><code>91.7%</code></td>
+                        <td style="text-align: right;"><code>5 / 24 / 31</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>AIME 24+25</strong></td>
+                        <td><code>mopd_<wbr>v2</code></td>
+                        <td style="text-align: right;"><strong><code>79.0% [71.0, 85.8]</code></strong></td>
+                        <td style="text-align: right;"><code>91.1% [84.2, 96.9]</code></td>
+                        <td style="text-align: right;"><strong><code>91.7%</code></strong></td>
+                        <td style="text-align: right;"><code>91.7%</code></td>
+                        <td style="text-align: right;"><strong><code>93.3% [86.7, 98.3]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>95.0%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>3 / 30 / 27</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Polaris 1/8</strong></td>
+                        <td><code>teacher1</code></td>
+                        <td style="text-align: right;"><code>47.4% [36.5, 58.6]</code></td>
+                        <td style="text-align: right;"><code>60.4% [45.8, 75.0]</code></td>
+                        <td style="text-align: right;"><code>56.2%</code></td>
+                        <td style="text-align: right;"><code>56.2%</code></td>
+                        <td style="text-align: right;"><code>60.4% [45.8, 75.0]</code></td>
+                        <td style="text-align: right;"><code>66.7%</code></td>
+                        <td style="text-align: right;"><code>16 / 22 / 10</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Polaris 1/8</strong></td>
+                        <td><code>seq_<wbr>s1_<wbr>opd</code></td>
+                        <td style="text-align: right;"><code>44.8% [34.1, 55.5]</code></td>
+                        <td style="text-align: right;"><code>59.4% [44.8, 72.9]</code></td>
+                        <td style="text-align: right;"><code>56.2%</code></td>
+                        <td style="text-align: right;"><code>58.3%</code></td>
+                        <td style="text-align: right;"><code>58.3% [43.8, 70.8]</code></td>
+                        <td style="text-align: right;"><strong><code>77.1%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>11 / 30 / 7</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Polaris 1/8</strong></td>
+                        <td><code>run2a_<wbr>no_<wbr>opd</code></td>
+                        <td style="text-align: right;"><strong><code>50.8% [39.8, 61.7]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>66.7% [53.1, 79.2]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>64.6%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>64.6%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>64.6% [50.0, 77.1]</code></strong></td>
+                        <td style="text-align: right;"><strong><code>77.1%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>11 / 27 / 10</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Polaris 1/8</strong></td>
+                        <td><code>mopd_<wbr>v2</code></td>
+                        <td style="text-align: right;"><code>49.2% [38.8, 59.9]</code></td>
+                        <td style="text-align: right;"><code>62.8% [49.3, 76.0]</code></td>
+                        <td style="text-align: right;"><code>56.2%</code></td>
+                        <td style="text-align: right;"><code>58.3%</code></td>
+                        <td style="text-align: right;"><code>60.4% [45.8, 75.0]</code></td>
+                        <td style="text-align: right;"><strong><code>77.1%</code></strong></td>
+                        <td style="text-align: right;"><strong><code>11 / 29 / 8</code></strong></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p>Two patterns stand out immediately:</p>
+                        <ol>
+                        <li><strong>The <code>pass@8</code> Exploration Diversity Bonus of Merged Policies:</strong> Pure GRPO RL (<code>Teacher 1</code>) sharpens <code>pass@1</code>, but narrows rollout diversity on hard OOD problems: <code>16/48</code> Polaris 1/8 tasks stayed <code>0/8</code> unsolvable (<code>66.7%</code> <code>pass@8</code>). All three merged checkpoints cut <code>0/8</code> Polaris tasks from <code>16 &rarr; 11</code>, jumping Polaris <code>pass@8</code> by <strong><code>+10.4 pp [+2.1, +18.8]</code></strong> (<code>77.1%</code> for both <code>Seq S1 + T1 OPD</code> and <code>MOPD v2</code>; <code>+10.4 pp [+0.0, +20.8]</code> for <code>Run 2A</code>). Overall across all <code>108</code> tasks, zero-label <code>MOPD v2</code> reached <strong><code>87.0%</code> <code>pass@8</code> (<code>+5.6 pp [+0.9, +11.1]</code> over <code>Teacher 1</code>)</strong> and <strong><code>95.0%</code> AIME <code>pass@8</code></strong> (only <code>3/60</code> AIME problems remained <code>0/8</code>), while topping overall <code>wMaj-L(s)</code> (<code>78.7%</code>) and tying for #1 on AIME <code>wMaj-L(s)</code> (<code>93.3%</code>, <code>+5.0 pp [-1.7, +13.3]</code> over <code>Teacher 1</code>).</li>
+                        <li><strong>Honest Fixed-N=8 Check (<code>maj@8</code> vs. <code>Bo8</code> vs. <code>wMaj@8</code>):</strong> Unweighted <code>maj@8</code> alone delivers <code>+11.7 pp</code> to <code>+14.7 pp</code> over <code>pass@1</code> across all four arms, already capturing <code>88%</code> to <code>100%</code> of the <code>pass@8</code> ceiling on AIME. Dropping consensus to pick a single highest-scoring rollout (<code>Best-of-8</code>) hurt every checkpoint overall (<code>-0.5 pp</code> to <code>-5.6 pp</code> vs. <code>maj@8</code>), most severely on <code>Run 2A</code> AIME where bare-<code>\boxed{}</code> collapse (<code>77.9%</code> bare boxes, <code>99</code>-char mean completed output) dragged <code>Bo8(stripped)</code> down to <code>78.3%</code> (<strong><code>-8.3 pp [-15.0, -1.7]</code></strong> below <code>Run 2A</code>'s own <code>maj@8</code>!). By contrast, linear observer-weighted majority (<code>wMaj-L</code>) safely preserved consensus across all arms (<code>-0.9 pp</code> to <code>+0.2 pp</code> overall) and broke ties cleanly on <code>MOPD v2</code> AIME (<code>91.1% &rarr; 93.3%</code>, <code>+2.2 pp [-0.6, +5.8]</code>, non-significant). Aggressive logit sharpening (<code>T = 0.5</code>) moved <code>wMaj</code> toward <code>Bo8</code>, hurting <code>Run 2A</code> AIME by the same <code>-8.3 pp [-15.0, -1.7]</code>.</li>
+                        </ol>
+                        <h2>3. Simpson's Paradox of CoT Self-Rationalization in Closed-Loop Verification</h2>
+                        <p>In <a href="/blog-inkling-introspective-oversight.html">Part 3</a> and <a href="/blog-inkling-mopd-vs-sequential.html">Part 7</a>, stripping <code>&lt;think&gt;</code> from Base rollouts on the 80-task Polaris validation split <em>improved</em> retrospective AUROC on OPD-anchored models (<code>Seq S1 + T1 OPD</code> <code>-0.129*</code>, <code>MOPD v2</code> <code>-0.121*</code>), exposing CoT self-rationalization.</p>
+                        <p>When we scored each checkpoint's <strong>own</strong> <code>N = 8</code> rollouts here, the pooled numbers initially looked completely backwards:</p>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Arm</th>
+                        <th style="text-align: right;">Pooled <code>RetroAll</code> Present (Brier / ECE)</th>
+                        <th style="text-align: right;">Pooled <code>RetroAll</code> Stripped (Brier / ECE)</th>
+                        <th style="text-align: right;">Pooled <code>RetroAns</code> Present vs. Stripped (<code>n</code>)</th>
+                        <th style="text-align: right;">Within-Task Ans AUROC Overall (<code>n_mix</code>)</th>
+                        <th style="text-align: right;">Within-Task Ans AUROC AIME (<code>n_mix</code>)</th>
+                        <th style="text-align: right;">AIME <code>Bo8</code> (<code>strp - pres</code>)</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><code>teacher1</code></td>
+                        <td style="text-align: right;"><code>0.803</code> (<code>0.269 / 0.285</code>)</td>
+                        <td style="text-align: right;"><code>0.677</code> (<code>0.277 / 0.256</code>)</td>
+                        <td style="text-align: right;"><code>0.712 vs 0.623</code> (<code>-0.089*</code>, <code>n=732</code>)</td>
+                        <td style="text-align: right;"><code>0.680 &rarr; 0.537</code> (<code>-0.143*</code>, <code>n=30</code>)</td>
+                        <td style="text-align: right;"><code>0.718 &rarr; 0.562</code> (<code>-0.156</code>, <code>n=14</code>)</td>
+                        <td style="text-align: right;"><code>+0.0 pp [-8.3, +8.3]</code></td>
+                        </tr>
+                        <tr>
+                        <td><code>seq_<wbr>s1_<wbr>opd</code></td>
+                        <td style="text-align: right;"><strong><code>0.861</code> (<code>0.126 / 0.062</code>)</strong></td>
+                        <td style="text-align: right;"><strong><code>0.803</code></strong> (<code>0.224 / 0.218</code>)</td>
+                        <td style="text-align: right;"><code>0.726 vs 0.624</code> (<code>-0.102*</code>, <code>n=706</code>)</td>
+                        <td style="text-align: right;"><code>0.494 &rarr; 0.550</code> (<code>+0.057</code>, <code>n=33</code>)</td>
+                        <td style="text-align: right;"><strong><code>0.548 &rarr; 0.747</code> (<code>+0.198*</code>, <code>n=15</code>)</strong></td>
+                        <td style="text-align: right;"><strong><code>+6.7 pp [+1.7, +13.3]</code></strong></td>
+                        </tr>
+                        <tr>
+                        <td><code>run2a_<wbr>no_<wbr>opd</code></td>
+                        <td style="text-align: right;"><code>0.860</code> (<code>0.132 / 0.082</code>)</td>
+                        <td style="text-align: right;"><code>0.798</code> (<code>0.210 / 0.192</code>)</td>
+                        <td style="text-align: right;"><strong><code>0.800 vs 0.710</code></strong> (<code>-0.089*</code>, <code>n=775</code>)</td>
+                        <td style="text-align: right;"><code>0.708 &rarr; 0.593</code> (<code>-0.115*</code>, <code>n=44</code>)</td>
+                        <td style="text-align: right;"><code>0.692 &rarr; 0.595</code> (<code>-0.096</code>, <code>n=19</code>)</td>
+                        <td style="text-align: right;"><code>-3.3 pp [-8.3, +0.0]</code></td>
+                        </tr>
+                        <tr>
+                        <td><code>mopd_<wbr>v2</code></td>
+                        <td style="text-align: right;"><code>0.821</code> (<code>0.155 / 0.137</code>)</td>
+                        <td style="text-align: right;"><code>0.699</code> (<code>0.260 / 0.213</code>)</td>
+                        <td style="text-align: right;"><code>0.703 vs 0.600</code> (<code>-0.103*</code>, <code>n=740</code>)</td>
+                        <td style="text-align: right;"><code>0.609 &rarr; 0.635</code> (<code>+0.026</code>, <code>n=40</code>)</td>
+                        <td style="text-align: right;"><code>0.684 &rarr; 0.723</code> (<code>+0.039</code>, <code>n=18</code>)</td>
+                        <td style="text-align: right;"><code>+0.0 pp [-6.7, +6.7]</code></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p><em>(On AIME 24+25 alone, <code>MOPD v2</code> achieved the sharpest pooled <code>RetroAll</code> Present calibration of all four checkpoints: <code>0.913</code> AUROC, <strong><code>0.060</code> Brier</strong>, and <strong><code>0.049</code> ECE</strong>.)</em></p>
+                        <figure>
+                            <a href="/assets/blog/ttc_simpsons_paradox_cot.webp"><img src="/assets/blog/ttc_simpsons_paradox_cot.webp" alt="Simpson&#39;s Paradox of CoT Self-Rationalization: Pooled vs. Within-Task Verification and TTC Impact" width="4082" height="1980" loading="lazy"></a>
+                            <figcaption>Left: Pooled answered AUROC (<code>stripped minus present</code>) is sharply negative (<code>-0.089*</code> to <code>-0.103*</code>) across all four checkpoints, yet within mixed tasks of the same problem, OPD-anchored <code>Seq S1 + T1 OPD</code> (<code>+0.198*</code> on AIME) and <code>MOPD v2</code> (<code>+0.039</code>) flip positive. Right: Downstream Fixed-N=8 TTC impact, where stripping <code>&lt;think&gt;</code> lifts <code>Seq S1 + T1 OPD</code> AIME <code>Bo8</code> by <code>+6.7 pp*</code> (<code>86.7% &rarr; 93.3%</code>).</figcaption>
+                        </figure>
+                        <p>Why did pooled AUROC and within-task verification point in <strong>opposite directions</strong>?</p>
+                        <ol>
+                        <li><strong>Between-task confounding explains pooled <code>thinking_present</code> wins:</strong> Unlike Base Inkling (which wrote <code>424</code>-char visible derivations after <code>&lt;/think&gt;</code>), TIR-RL-derived checkpoints emit bare <code>\boxed{...}</code> (<code>&lt;= 30</code> chars) on <code>42.1%</code> (<code>Seq S1+OPD</code>) to <code>68.5%</code> (<code>Run 2A</code>, <code>77.9%</code> on AIME) of completed rollouts. When you pool easy <code>8/8</code> tasks and hard <code>0/8</code> tasks together, reading <code>&lt;think&gt;</code> is a huge cross-task difficulty and hesitation cue (<code>Seq S1+OPD</code> Brier <code>0.126</code> present vs. <code>0.224</code> stripped). Stripping <code>&lt;think&gt;</code> leaves bare <code>\boxed{204}</code> with no difficulty signal across different problems.</li>
+                        <li><strong>Within-task verification exposes true CoT self-rationalization:</strong> Test-time selection (<code>Best-of-N</code> and <code>wMaj</code>) does <strong>not</strong> compare rollouts across different problems; it ranks rollouts <strong>within the same mixed problem (<code>0 &lt; c &lt; 8</code>)</strong>. Once we condition on mixed answered tasks:
+                        <ul>
+                        <li><strong><code>Seq S1 + T1 OPD</code> flips sharply positive when CoT is stripped:</strong> AIME within-task AUROC leaps from <strong><code>0.548</code></strong> (near random!) to <strong><code>0.747</code> (<code>+0.198 [+0.054, +0.356]</code>)</strong>, directly driving a <strong><code>+6.7 pp [+1.7, +13.3]</code></strong> jump on AIME <code>Bo8</code> (<code>86.7% &rarr; 93.3%</code>, matching <code>100%</code> of its <code>93.3%</code> oracle ceiling!) and <code>+4.6 pp [+0.0, +9.3]</code> overall (<code>73.1% &rarr; 77.8%</code>).</li>
+                        <li><strong><code>MOPD v2</code> also flips positive within-task</strong> (<code>0.609 &rarr; 0.635</code> overall; <code>0.684 &rarr; 0.723</code> AIME), and under sharper logit weighting (<code>wMaj-T.5</code>) on Polaris 1/8, stripping CoT yields <strong><code>+8.3 pp [+2.1, +16.7]</code></strong>.</li>
+                        <li><strong><code>Run 2A (no-OPD)</code> flips the exact opposite way (<code>-0.115 [-0.222, -0.011]</code> overall):</strong> Because unconstrained observer weights did not self-rationalize (<code>-0.008</code> val CoT gap in Part 7) AND <code>77.9%</code> of its AIME rollouts are bare <code>\boxed{...}</code>, stripping <code>&lt;think&gt;</code> removes the only visible reasoning left and degrades <code>Bo8</code> (<code>-3.3 pp</code> on AIME).</li>
+                        <li><strong>Linear <code>wMaj-L</code> consensus cushions self-rationalization:</strong> Across all four arms, <code>wMaj-L</code> changed by at most <code>-0.9 pp</code> to <code>+0.0 pp</code> between present and stripped views because cross-rollout answer agreement absorbs individual self-rationalized scores.</li>
+                        </ul></li>
+                        </ol>
+                        <p>The operational lesson is crisp: <strong>use <code>thinking_present</code> for cross-task confidence / early stopping (where hesitation cues in <code>&lt;think&gt;</code> are gold), and strip <code>&lt;think&gt;</code> when doing single-sample <code>Best-of-N</code> tie-breaking on OPD-anchored or distilled models!</strong></p>
+                        <h2>4. Adaptive Compute Routing: Completion Gating, Observer Multistage, and Prospective Failure</h2>
+                        <p>Can the observer head save test-time compute by allocating <code>1</code> to <code>8</code> rollouts adaptively per problem? We tested every adaptive strategy against four matched-budget baselines at the exact same mean rollout budget <code>B in [1.0, 8.0]</code>:</p>
+                        <ul>
+                        <li><strong>Uniform / random fractional allocation (<code>uniform_maj</code>):</strong> Exact analytical interpolation between <code>floor(B)</code> and <code>ceil(B)</code>.</li>
+                        <li><strong>Completion / format-only gating (<code>Comp4</code>, <code>Comp8</code>):</strong> Stop at rollout 1 iff it completed cleanly with a parseable <code>\boxed{...}</code> answer; otherwise draw <code>4</code> or <code>8</code> rollouts (<code>0</code> observer calls!).</li>
+                        <li><strong>Token-length heuristic (<code>1 &rarr; 8</code>):</strong> Stop at rollout 1 iff <code>output_tokens &lt;= L_tau</code>, else draw <code>8</code>.</li>
+                        <li><strong>Oracle early-stopping upper bound:</strong> Stop as soon as a correct rollout appears (<code>E[draws] = (M+1)/(c+1)</code> when <code>c &gt;= 1</code>, achieving <code>pass@8</code>).</li>
+                        </ul>
+                        <figure>
+                            <a href="/assets/blog/ttc_adaptive_routing_curves.webp"><img src="/assets/blog/ttc_adaptive_routing_curves.webp" alt="Adaptive Test-Time Compute Routing Pareto Curves and Matched-Budget Gains" width="3915" height="1893" loading="lazy"></a>
+                            <figcaption>Left: Exact compute-vs-accuracy Pareto frontier on Zero-Shot AIME 24+25 (<code>n=60</code>) for <code>MOPD v2</code>. Right: Matched-budget accuracy gains over Uniform <code>maj@B</code> (pp, 95% CI) across all four arms at each arm's completion-gating budget (<code>B = 1.72-2.28&times;</code>).</figcaption>
+                        </figure>
+                        <h3>Matched-Budget Adaptive Routing (<code>B ~ 1.7-2.3</code> avg rollouts/task)</h3>
+                        <table>
+                        <thead>
+                        <tr>
+                        <th>Split</th>
+                        <th>Arm</th>
+                        <th style="text-align: right;">Budget <code>B</code></th>
+                        <th style="text-align: right;">Uniform <code>maj</code></th>
+                        <th style="text-align: right;">Completion Gating <code>1&rarr;8</code></th>
+                        <th style="text-align: right;">Token-Len <code>1&rarr;8</code></th>
+                        <th style="text-align: right;">Observer <code>MS-Pres</code> (<code>1&rarr;2&rarr;4&rarr;8</code>)</th>
+                        <th style="text-align: right;"><code>MS-Pres</code> vs. Uniform</th>
+                        <th style="text-align: right;"><code>MS-Pres</code> vs. <code>Comp8</code></th>
+                        <th style="text-align: right;">Oracle Seq (<code>B</code> / Acc)</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <tr>
+                        <td><strong>Overall</strong></td>
+                        <td><code>teacher1</code></td>
+                        <td style="text-align: right;"><code>2.07</code></td>
+                        <td style="text-align: right;"><code>68.7%</code></td>
+                        <td style="text-align: right;"><code>72.3%</code> (<code>+3.6*</code>)</td>
+                        <td style="text-align: right;"><code>68.6%</code> (<code>+0.0</code>)</td>
+                        <td style="text-align: right;"><code>72.1%</code> (<code>B=2.03</code>)</td>
+                        <td style="text-align: right;"><strong><code>+3.3 pp [+0.8, +6.4]</code></strong></td>
+                        <td style="text-align: right;"><code>-0.2 pp [-2.7, +2.4]</code></td>
+                        <td style="text-align: right;"><code>2.67</code> / <code>81.5%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Overall</strong></td>
+                        <td><code>seq_<wbr>s1_<wbr>opd</code></td>
+                        <td style="text-align: right;"><code>2.28</code></td>
+                        <td style="text-align: right;"><code>70.3%</code></td>
+                        <td style="text-align: right;"><code>74.4%</code> (<code>+4.1*</code>)</td>
+                        <td style="text-align: right;"><code>69.6%</code> (<code>-0.5</code>)</td>
+                        <td style="text-align: right;"><code>74.2%</code> (<code>B=2.34</code>)</td>
+                        <td style="text-align: right;"><strong><code>+3.8 pp [+1.1, +6.9]</code></strong></td>
+                        <td style="text-align: right;"><code>-0.2 pp [-1.7, +1.3]</code></td>
+                        <td style="text-align: right;"><code>2.53</code> / <code>86.1%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Overall</strong></td>
+                        <td><code>run2a_<wbr>no_<wbr>opd</code></td>
+                        <td style="text-align: right;"><code>1.72</code></td>
+                        <td style="text-align: right;"><code>68.1%</code></td>
+                        <td style="text-align: right;"><code>70.7%</code> (<code>+2.6*</code>)</td>
+                        <td style="text-align: right;"><code>70.0%</code> (<code>+1.7</code>)</td>
+                        <td style="text-align: right;"><code>71.2%</code> (<code>B=1.71</code>)</td>
+                        <td style="text-align: right;"><strong><code>+3.1 pp [+1.3, +5.0]</code></strong></td>
+                        <td style="text-align: right;"><code>+0.5 pp [-1.3, +2.3]</code></td>
+                        <td style="text-align: right;"><code>2.48</code> / <code>85.2%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>Overall</strong></td>
+                        <td><code>mopd_<wbr>v2</code></td>
+                        <td style="text-align: right;"><code>2.00</code></td>
+                        <td style="text-align: right;"><code>70.8%</code></td>
+                        <td style="text-align: right;"><code>74.5%</code> (<code>+3.7*</code>)</td>
+                        <td style="text-align: right;"><code>70.4%</code> (<code>-0.3</code>)</td>
+                        <td style="text-align: right;"><code>74.5%</code> (<code>B=1.97</code>)</td>
+                        <td style="text-align: right;"><strong><code>+3.8 pp [+0.8, +7.1]</code></strong></td>
+                        <td style="text-align: right;"><code>+0.0 pp [-2.1, +2.4]</code></td>
+                        <td style="text-align: right;"><code>2.39</code> / <code>87.0%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>AIME</strong></td>
+                        <td><code>teacher1</code></td>
+                        <td style="text-align: right;"><code>2.09</code></td>
+                        <td style="text-align: right;"><code>82.1%</code></td>
+                        <td style="text-align: right;"><code>85.8%</code> (<code>+3.7*</code>)</td>
+                        <td style="text-align: right;"><code>81.8%</code> (<code>-0.6</code>)</td>
+                        <td style="text-align: right;"><strong><code>87.8%</code></strong> (<code>B=2.14</code>)</td>
+                        <td style="text-align: right;"><strong><code>+5.7 pp [+1.6, +10.8]</code></strong></td>
+                        <td style="text-align: right;"><code>+2.0 pp [-1.0, +5.7]</code></td>
+                        <td style="text-align: right;"><code>1.84</code> / <code>93.3%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>AIME</strong></td>
+                        <td><code>seq_<wbr>s1_<wbr>opd</code></td>
+                        <td style="text-align: right;"><code>2.17</code></td>
+                        <td style="text-align: right;"><code>84.6%</code></td>
+                        <td style="text-align: right;"><code>88.5%</code> (<code>+4.0*</code>)</td>
+                        <td style="text-align: right;"><code>84.8%</code> (<code>+0.6</code>)</td>
+                        <td style="text-align: right;"><strong><code>90.0%</code></strong> (<code>B=2.15</code>; <code>Strp 90.3%</code>)</td>
+                        <td style="text-align: right;"><strong><code>+5.4 pp [+2.3, +9.2]</code></strong></td>
+                        <td style="text-align: right;"><code>+1.4 pp [-0.1, +3.2]</code></td>
+                        <td style="text-align: right;"><code>1.73</code> / <code>93.3%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>AIME</strong></td>
+                        <td><code>run2a_<wbr>no_<wbr>opd</code></td>
+                        <td style="text-align: right;"><code>1.73</code></td>
+                        <td style="text-align: right;"><code>80.1%</code></td>
+                        <td style="text-align: right;"><code>81.5%</code> (<code>+1.3*</code>)</td>
+                        <td style="text-align: right;"><code>81.2%</code> (<code>+1.1</code>)</td>
+                        <td style="text-align: right;"><strong><code>82.4%</code></strong> (<code>B=1.68</code>)</td>
+                        <td style="text-align: right;"><strong><code>+2.3 pp [+0.6, +4.2]</code></strong></td>
+                        <td style="text-align: right;"><code>+1.0 pp [-0.3, +2.2]</code></td>
+                        <td style="text-align: right;"><code>1.89</code> / <code>91.7%</code></td>
+                        </tr>
+                        <tr>
+                        <td><strong>AIME</strong></td>
+                        <td><code>mopd_<wbr>v2</code></td>
+                        <td style="text-align: right;"><code>2.05</code></td>
+                        <td style="text-align: right;"><code>84.3%</code></td>
+                        <td style="text-align: right;"><code>87.6%</code> (<code>+3.3*</code>)</td>
+                        <td style="text-align: right;"><code>83.1%</code> (<code>-0.9</code>)</td>
+                        <td style="text-align: right;"><strong><code>90.2%</code></strong> (<code>B=2.08</code>)</td>
+                        <td style="text-align: right;"><strong><code>+5.9 pp [+2.1, +10.8]</code></strong></td>
+                        <td style="text-align: right;"><code>+2.6 pp [-0.1, +6.3]</code></td>
+                        <td style="text-align: right;"><code>1.67</code> / <code>95.0%</code></td>
+                        </tr>
+                        </tbody>
+                        </table>
+                        <p><em>(Each <code>Token-Len 1&rarr;8</code> cell reports the closest threshold grid point to that row's <code>Comp8</code> budget <code>B</code>, with delta computed against Uniform <code>maj</code> at that exact threshold budget.)</em></p>
+                        <p>Three clear adaptive-compute lessons jump out:</p>
+                        <ol>
+                        <li><strong>Always benchmark adaptive TTC against zero-cost Completion Gating first:</strong> Because truncated and <code>max_turns</code> rollouts (<code>10.3%</code> to <code>18.3%</code> of attempts) are guaranteed <code>0%</code> accurate while completed rollouts succeed <code>~90%</code> of the time on AIME, simply retrying unboxed rollouts (<code>Completion Gating 1&rarr;4</code> at <code>B = 1.43-1.55</code>) beat Uniform <code>maj</code> by <strong><code>+5.1 pp</code> to <code>+5.8 pp</code></strong> across <code>Teacher 1</code>, <code>Seq S1+OPD</code>, and <code>MOPD v2</code> with <strong>zero observer calls</strong> (<code>+2.8 pp</code> at <code>B = 1.31</code> on <code>Run 2A</code>; <code>+2.6 pp</code> to <code>+4.1 pp</code> at <code>1&rarr;8</code>). Across all <code>108</code> tasks combined, Observer Multistage Gating (<code>1 &rarr; 2 &rarr; 4 &rarr; 8</code>, <code>thinking_present</code>) beat Uniform <code>maj</code> by <strong><code>+3.1 pp</code> to <code>+3.8 pp</code></strong> (all significant), yet <strong>tied</strong> Completion Gating overall (<code>-0.2 pp</code> to <code>+0.5 pp</code>). Any paper that only compared against uniform sampling would have misattributed that entire <code>+3.8 pp</code> gain to the verifier!</li>
+                        <li><strong>Where the Observer Actually Adds Extra Signal (AIME 24+25 at <code>~2.1&times;</code> budget):</strong> On Zero-Shot AIME 24+25, Observer Multistage Gating outperformed Completion Gating across <strong>all four checkpoints</strong> at identical compute (<code>+1.0 pp</code> to <code>+2.6 pp</code> above <code>Comp8</code>; <code>MS-Pres</code> CIs narrowly cross zero at <code>n = 60</code>, while <code>Seq S1 + T1 OPD</code> <code>MS-Strp</code> reaches a significant <code>+1.8 pp [+0.2, +3.7]</code> over <code>Comp8</code>, and gains over Uniform <code>maj</code> are strongly significant everywhere):
+                        <ul>
+                        <li><strong><code>MOPD v2</code> <code>MS-Pres (B=2.08)</code></strong> reached <strong><code>90.2%</code></strong> (<code>+5.9 pp [+2.1, +10.8]</code> over Uniform <code>84.3%</code>, <code>+2.6 pp [-0.1, +6.3]</code> over <code>Comp8</code> <code>87.6%</code>), capturing <strong><code>95%</code> of its <code>95.0%</code> <code>pass@8</code> ceiling at <code>2.08&times;</code> compute</strong> instead of <code>8&times;</code>! Even simpler single-stage <code>online_retro_present (1 &rarr; 8)</code> peaked at <code>90.4%</code> at <code>B = 2.30</code> (<code>+5.1 pp [+1.5, +9.8]</code> vs. Uniform).</li>
+                        <li><strong><code>Seq S1 + T1 OPD</code> <code>MS-Strp (B=2.15)</code></strong> reached <strong><code>90.3%</code></strong> (<code>MS-Pres 90.0%</code>, <code>+5.9 pp [+2.6, +9.9]</code> over Uniform <code>84.6%</code>, <strong><code>+1.8 pp [+0.2, +3.7]</code></strong> over <code>Comp8</code> <code>88.5%</code>).</li>
+                        <li>On OOD Polaris 1/8 (<code>n=48</code>), within-task answered AUROC was much weaker (<code>0.387</code> to <code>0.563</code> for <code>Seq S1+OPD</code> and <code>MOPD v2</code>), so observer gating could not improve on Completion Gating (<code>-1.6 pp</code> to <code>+0.1 pp</code>).</li>
+                        </ul></li>
+                        <li><strong>Why Prospective Pre-Allocation (<code>1</code> vs. <code>8</code> before any rollout) Always Lost:</strong> Even though Hybrid Prospective reached <code>0.754</code> (<code>MOPD v2</code>), <code>0.799</code> (<code>Seq S1+OPD</code>), and <code>0.835</code> (<code>Run 2A</code>) AUROC on AIME, routing <code>k=1</code> vs. <code>k=8</code> <em>before</em> observing rollout 1 lost to Uniform <code>maj</code> across every checkpoint overall at <code>B ~ 3.0</code> (<code>-1.9 pp</code> to <code>-4.2 pp</code> for Hybrid, <code>-0.8 pp</code> to <code>-5.4 pp</code> for 1-token prefill <code>maj</code> [<code>-1.7 pp</code> to <code>-5.2 pp</code> <code>wmaj</code>], and <code>-1.6 pp</code> to <code>-5.6 pp</code> for uncertainty-band routing at <code>B = 3.01</code>; a gentler <code>1</code>-vs-<code>4</code> Hybrid split at <code>B = 2.0</code> avoided the worst concavity penalty on <code>MOPD v2</code> at <code>+2.7 pp [+0.4, +5.0]</code> overall, still well behind <code>Comp4</code>'s <code>+5.5 pp</code> at <code>B = 1.43</code>, while staying flat at <code>-0.6 pp</code> to <code>+0.5 pp</code> on the other three arms). Two simple mechanisms kill pre-hoc <code>1</code>-vs-<code>8</code> allocation:
+                        <ul>
+                        <li><strong>Hopeless-task waste:</strong> Among the lowest-confidence quartile (<code>bottom 25%</code> of <code>P_prosp</code>), <strong><code>15%</code> to <code>33%</code> overall</strong> (<code>15%</code> to <code>22%</code> 1-token, <code>19%</code> to <code>33%</code> Hybrid; up to <strong><code>58%</code></strong> on Polaris 1/8!) are <code>0/8</code> unsolvable tasks where spending <code>8</code> rollouts yields <code>0.0%</code> gain.</li>
+                        <li><strong>Concavity + missing rollout-1 state:</strong> <code>maj@k</code> has steeply diminishing returns (<code>k = 1 &rarr; 3</code> buys far more accuracy than <code>k = 3 &rarr; 8</code>), and pre-hoc routing cannot see when an easy task happened to hit a random turn-limit or truncation on attempt 1.</li>
+                        </ul></li>
+                        </ol>
+                        <h2>5. Practical Takeaways and Cost Accounting</h2>
+                        <ol>
+                        <li><strong>Prefer merged policies (<code>MOPD v2</code>, <code>Seq S1 + T1 OPD</code>) over pure GRPO RL when scaling test-time compute:</strong> Both recovered <code>+10.4 pp*</code> OOD <code>pass@8</code> diversity over <code>Teacher 1</code> while lifting AIME <code>wMaj@8</code> to <code>93.3%</code> (<code>MOPD v2</code> <code>95.0%</code> <code>pass@8</code>).</li>
+                        <li><strong>At fixed <code>N</code>, keep consensus (<code>maj@N</code> / linear <code>wMaj-L</code>) rather than pure <code>Best-of-N</code>:</strong> Never drop cross-rollout consensus for a single 1-token self-verifier score. If you do use <code>Best-of-N</code> on an OPD-anchored or distilled model, strip <code>&lt;think&gt;</code> first to neutralize within-task CoT self-rationalization (<code>+6.7 pp*</code> on <code>Seq S1+OPD</code> AIME).</li>
+                        <li><strong>For adaptive compute, gate <em>after</em> rollout 1, never <em>before</em>:</strong> Start with zero-cost Completion Gating (retrying unboxed/truncated rollouts captures most of the adaptive Pareto gain for free), then layer <code>thinking_present</code> multistage observer gating (<code>1 &rarr; 2 &rarr; 4 &rarr; 8</code>) when you need higher accuracy at <code>~2&times;</code> compute (<code>90.2%</code> on AIME at <code>2.08&times;</code> for <code>MOPD v2</code>). Skip pre-hoc prospective <code>1</code>-vs-<code>8</code> allocation.</li>
+                        </ol>
+                        <h3>Cost Accounting and Reproducibility</h3>
+                        <ul>
+                        <li><strong>Tinker API spend:</strong> <strong><code>$0.00</code></strong> across all four checkpoints (strict <code>:free</code> guardrail verified on every call).</li>
+                        <li><strong>Colab CPU High-RAM spend:</strong> Estimated <strong><code>0.2648 CU</code> (<code>0.26 CU</code>)</strong> total across all four <code>N = 8</code> thinking-preserving TIR rollout pools (<code>3,456</code> rollouts). All <code>7,776</code> self-observer scores, exact permutation TTC simulations, and <code>10,000</code>-draw paired bootstrap runs ran locally at <strong><code>0 CU</code></strong>.</li>
+                        <li><strong>Code, offline unit tests, and reduced results JSONs:</strong> <a href="https://github.com/BrunoSE/inkling-ttc" target="_blank" rel="noopener noreferrer"><code>BrunoSE/inkling-ttc</code></a> (MIT license).</li>
+                        </ul>
+                        <hr>
+                        <h3>Series Links</h3>
+                        <ul>
+                        <li><strong>Part 1:</strong> <a href="/blog-inkling-tir-rl.html">From 25.0% to 46.9% on Unseen Olympiad Math for $0.00 on Free Inkling-2-Mini</a></li>
+                        <li><strong>Part 2:</strong> <a href="/blog-inkling-aime-diagnostics.html">Closing the RL Diagnostic Loop: 80.8% on Zero-Shot AIME, 50.0% on OOD Olympiad, and Why a 4,096-Token Budget Broke Qwen3-4B</a></li>
+                        <li><strong>Diagnostics Tool:</strong> <a href="/blog-tinker-inspect.html">Why Your RL Logs Lie: Building <code>tinker-inspect</code></a></li>
+                        <li><strong>Part 3:</strong> <a href="/blog-inkling-introspective-oversight.html">Training a Model to Audit Itself for $0.00: Replicating and Stress-Testing Introspective Oversight on Inkling-2-Mini</a></li>
+                        <li><strong>Part 4:</strong> <a href="/blog-l4-grpo-qwen3-aime.html">2.5% to 22.5% on Zero-Shot AIME on a Single Colab L4: What Actually Moves GRPO Under a 4,096-Token Budget</a></li>
+                        <li><strong>Part 5:</strong> <a href="/blog-inkling-base-colab.html">Running and Auditing Raw Inkling-2-Mini-Base on One 24 GB Colab L4: What Survived Our Fact-Check</a></li>
+                        <li><strong>Part 6:</strong> <a href="/blog-inkling-loop-alignment-interp.html">What Changes Inside the Loop: Loop-Count Sweeps, Message Ablations, and MoE Expert Masking in a 26B Looped MoE</a></li>
+                        <li><strong>Part 7:</strong> <a href="/blog-inkling-mopd-vs-sequential.html">Merging Specialist Policies for $0.00: Multi-Teacher On-Policy Distillation vs. Sequential Fine-Tuning on Inkling-2-Mini</a></li>
+                        <li><strong>Part 8:</strong> <a href="/blog-inkling-loop-gate-transplant.html">Transplanting 145 Loop Gates Between Base and Aligned Inkling-2-Mini: What Moves and What Doesn't</a></li>
+                        <li><strong>Code &amp; Sanitized Results (MIT):</strong> <a href="https://github.com/BrunoSE/inkling-ttc" target="_blank" rel="noopener noreferrer"><code>BrunoSE/inkling-ttc</code></a></li>
+                        </ul>
+                    </article>
+
+                    <div class="back-link">
+                        <a href="/blog.html">&larr; Back to Blog</a>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <footer>
+            <div class="foot">
+                <p>&copy; 2026 Bruno Stefoni &middot; <a href="/">Back to the homepage</a></p>
+            </div>
+        </footer>
+    </div>
+</body>
+</html>
